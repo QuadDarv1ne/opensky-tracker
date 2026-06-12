@@ -5,7 +5,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { Plane, Maximize2, Minimize2 } from 'lucide-react';
+import { Plane, Maximize2, Minimize2, MapPin } from 'lucide-react';
+import { AIRPORTS } from '@/lib/airports';
 
 interface FlightMapProps {
   flights: {
@@ -83,6 +84,8 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
   const [viewBoxStart, setViewBoxStart] = useState({ x: 0, y: 0, w: 0, h: 0 });
   const [zoom, setZoom] = useState(1);
   const [hoveredFlight, setHoveredFlight] = useState<string | null>(null);
+  const [showAirports, setShowAirports] = useState(true);
+  const [hoveredAirport, setHoveredAirport] = useState<string | null>(null);
 
   const positionedFlights = useMemo(() =>
     flights.filter(f => f.longitude !== null && f.latitude !== null && !f.on_ground),
@@ -187,6 +190,17 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
             {positionedFlights.length} рейсов в воздухе
           </Badge>
           <button
+            onClick={() => setShowAirports(prev => !prev)}
+            className={`text-xs px-2 py-1 rounded transition-colors border ${
+              showAirports
+                ? 'text-amber-400 bg-amber-950/30 border-amber-800/50'
+                : 'text-gray-500 bg-cyan-950/30 border-cyan-800/30'
+            }`}
+          >
+            <MapPin className="h-3.5 w-3.5 inline mr-0.5" />
+            Аэропорты
+          </button>
+          <button
             onClick={resetView}
             className="text-xs text-cyan-400 hover:text-cyan-300 bg-cyan-950/50 border border-cyan-800 px-2 py-1 rounded transition-colors"
           >
@@ -218,6 +232,41 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
             {CONTINENT_PATHS.map((path, i) => (
               <path key={i} d={path} fill="#162d4a" stroke="#1e4a7a" strokeWidth="0.5" opacity="0.8" />
             ))}
+            {/* Airport markers */}
+            {showAirports && AIRPORTS.map(([icao, name, lat, lon]) => {
+              const pos = projectPoint(lon, lat);
+              const isHovered = hoveredAirport === icao;
+              return (
+                <g
+                  key={icao}
+                  transform={`translate(${pos.x}, ${pos.y})`}
+                  onMouseEnter={() => setHoveredAirport(icao)}
+                  onMouseLeave={() => setHoveredAirport(null)}
+                  className="cursor-default"
+                >
+                  <circle r={isHovered ? 3 : 2} fill="#f59e0b" stroke="#fbbf24" strokeWidth="0.5" opacity={0.8} />
+                  {zoom >= 2 && (
+                    <text
+                      x={4}
+                      y={3}
+                      fill={isHovered ? '#fbbf24' : '#94a3b8'}
+                      fontSize={isHovered ? '5' : '3.5'}
+                      fontFamily="monospace"
+                      opacity={0.9}
+                    >
+                      {icao}
+                    </text>
+                  )}
+                  {isHovered && (
+                    <>
+                      <rect x="5" y="-12" width="70" height="14" rx="2" fill="#0a1628" stroke="#164e63" strokeWidth="0.5" opacity="0.95" />
+                      <text x="8" y="-2" fill="#fbbf24" fontSize="4" fontFamily="sans-serif" fontWeight="bold">{icao}</text>
+                      <text x="22" y="-2" fill="#94a3b8" fontSize="3.5" fontFamily="sans-serif">{name}</text>
+                    </>
+                  )}
+                </g>
+              );
+            })}
             {positionedFlights.map((flight) => {
               if (flight.longitude === null || flight.latitude === null) return null;
               const pos = projectPoint(flight.longitude, flight.latitude);

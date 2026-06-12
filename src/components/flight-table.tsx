@@ -13,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Search, Plane, ArrowUpDown, ArrowUp, ArrowDown, Download, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, Plane, ArrowUpDown, ArrowUp, ArrowDown, Download, ChevronLeft, ChevronRight, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -39,6 +39,8 @@ interface FlightTableProps {
   }[];
   isLoading: boolean;
   onFlightClick?: (flight: FlightTableProps['flights'][0]) => void;
+  watchlist?: string[];
+  onToggleWatchlist?: (icao24: string) => void;
 }
 
 type SortField = 'callsign' | 'origin_country' | 'altitude' | 'velocity' | 'vertical_rate';
@@ -55,7 +57,7 @@ function SortIcon({ field, currentField, currentDir }: { field: SortField; curre
 
 const PAGE_SIZE = 50;
 
-export default function FlightTable({ flights, isLoading, onFlightClick }: FlightTableProps) {
+export default function FlightTable({ flights, isLoading, onFlightClick, watchlist = [], onToggleWatchlist }: FlightTableProps) {
   const [search, setSearch] = useState('');
   const [showAirborneOnly, setShowAirborneOnly] = useState(true);
   const [sortField, setSortField] = useState<SortField>('altitude');
@@ -224,6 +226,9 @@ export default function FlightTable({ flights, isLoading, onFlightClick }: Fligh
             <Table>
               <TableHeader>
                 <TableRow className="border-cyan-900/30 hover:bg-transparent">
+                  <TableHead className="w-8 text-cyan-300 font-semibold">
+                    <Star className="h-3.5 w-3.5" />
+                  </TableHead>
                   <TableHead className="text-cyan-300 font-semibold">
                     <button className="flex items-center" onClick={() => handleSort('callsign')}>
                       Позывной <SortIcon field="callsign" currentField={sortField} currentDir={sortDir} />
@@ -264,6 +269,23 @@ export default function FlightTable({ flights, isLoading, onFlightClick }: Fligh
                       className="border-cyan-900/20 hover:bg-cyan-950/30 cursor-pointer"
                       onClick={() => onFlightClick?.(flight)}
                     >
+                      <TableCell className="w-8">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleWatchlist?.(flight.icao24);
+                          }}
+                          className="transition-colors"
+                        >
+                          <Star
+                            className={`h-3.5 w-3.5 ${
+                              watchlist.includes(flight.icao24)
+                                ? 'text-amber-400 fill-amber-400'
+                                : 'text-gray-600 hover:text-amber-400'
+                            }`}
+                          />
+                        </button>
+                      </TableCell>
                       <TableCell className="text-white font-mono text-sm">
                         {flight.callsign ?? flight.icao24}
                       </TableCell>

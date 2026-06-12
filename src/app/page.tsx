@@ -15,9 +15,13 @@ import Charts from '@/components/charts';
 import FlightDetail from '@/components/flight-detail';
 import RegionSelector, { type Region, REGIONS } from '@/components/region-selector';
 import RefreshTimer from '@/components/refresh-timer';
+import ThemeToggle from '@/components/theme-toggle';
+import Watchlist from '@/components/watchlist';
+import KeyboardShortcuts from '@/components/keyboard-shortcuts';
 import { calculateStats, type StateVector, type FlightStats } from '@/lib/opensky';
-import { Plane, RefreshCw, Radio, Clock, ExternalLink, Zap } from 'lucide-react';
+import { Plane, RefreshCw, Radio, Clock, ExternalLink, Zap, Keyboard } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
 
 interface SelectedFlight {
   icao24: string;
@@ -65,6 +69,8 @@ export default function Home() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedRegion, setSelectedRegion] = useState<Region>(REGIONS[0]);
   const [dataSource, setDataSource] = useState<'live' | 'demo'>('live');
+  const [watchlist, setWatchlist] = useState<string[]>([]);
+  const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const refreshTimerRef = useRef<(() => void) | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -80,7 +86,6 @@ export default function Home() {
         setStats(calculateStats(parsed));
         setLastUpdated(new Date());
 
-        // Detect if we're using demo data
         if (data._demo) {
           setDataSource('demo');
         } else {
@@ -96,7 +101,6 @@ export default function Home() {
     }
   }, [selectedRegion]);
 
-  // Register refresh callback for timer
   refreshTimerRef.current = fetchData;
 
   const handleTimerRefresh = useCallback(() => {
@@ -107,9 +111,76 @@ export default function Home() {
     fetchData();
   }, [fetchData]);
 
+  // Show toast on data source changes
+  useEffect(() => {
+    if (!isLoading && dataSource === 'demo') {
+      toast.info('Используются демо-данные — API OpenSky недоступен', {
+        duration: 5000,
+      });
+    } else if (!isLoading && dataSource === 'live') {
+      toast.success('Подключение к OpenSky Network установлено', {
+        duration: 3000,
+      });
+    }
+  }, [dataSource, isLoading]);
+
   const handleRegionChange = useCallback((region: Region) => {
     setSelectedRegion(region);
+    toast.info(`Регион: ${region.name}`, { duration: 2000 });
   }, []);
+
+  // Watchlist toggle
+  const handleToggleWatchlist = useCallback((icao24: string) => {
+    setWatchlist(prev => {
+      if (prev.includes(icao24)) {
+        toast.info('Рейс удалён из избранного', { duration: 1500 });
+        return prev.filter(id => id !== icao24);
+      }
+      toast.success('Рейс добавлен в избранное', { duration: 1500 });
+      return [...prev, icao24];
+    });
+  }, []);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
+
+      if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        fetchData();
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        setIsMapFullscreen(prev => !prev);
+      } else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault();
+        // Trigger CSV export via custom event
+        window.dispatchEvent(new CustomEvent('opensky:export-csv'));
+      } else if (e.key === '/' || e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        // Focus search input
+        const searchInput = document.querySelector<HTMLInputElement>('input[placeholder*="Поиск"]');
+        searchInput?.focus();
+      } else if (e.key >= '1' && e.key <= '6') {
+        e.preventDefault();
+        const regionIndex = parseInt(e.key) - 1;
+        if (regionIndex < REGIONS.length) {
+          handleRegionChange(REGIONS[regionIndex]);
+        }
+      } else if (e.key === 'Escape') {
+        setSelectedFlight(null);
+        setIsMapFullscreen(false);
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [fetchData, handleRegionChange]);
 
   const mapFlights = flights.map(f => ({
     icao24: f.icao24,
@@ -187,6 +258,21 @@ export default function Home() {
               )}
             </div>
 
+            <ThemeToggle />
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                // Toggle keyboard shortcuts via custom event
+                window.dispatchEvent(new KeyboardEvent('keydown', { key: '?' }));
+              }}
+              className="border-cyan-900/50 text-cyan-300 hover:text-white hover:bg-cyan-900/50"
+              title="Горячие клавиши (?)"
+            >
+              <Keyboard className="h-4 w-4" />
+            </Button>
+
             <Button
               variant="outline"
               size="sm"
@@ -235,19 +321,32 @@ export default function Home() {
         <FlightMap
           flights={mapFlights}
           regionBounds={regionBounds}
+          regionId={selectedRegion.id}
           onFlightClick={(flight) => setSelectedFlight(flight)}
         />
 
-        {/* Charts */}
+        {/* Charts + Watchlist row */}
         {stats && (
-          <Charts
-            topCountries={stats.topCountries}
-            altitudeDistribution={stats.altitudeDistribution}
-            velocityDistribution={stats.velocityDistribution}
-            airborne={stats.airborne}
-            onGround={stats.onGround}
-            isLoading={isLoading}
-          />
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+            <div className="lg:col-span-3">
+              <Charts
+                topCountries={stats.topCountries}
+                altitudeDistribution={stats.altitudeDistribution}
+                velocityDistribution={stats.velocityDistribution}
+                airborne={stats.airborne}
+                onGround={stats.onGround}
+                isLoading={isLoading}
+              />
+            </div>
+            <div className="lg:col-span-1">
+              <Watchlist
+                flights={mapFlights}
+                watchlist={watchlist}
+                onToggleWatchlist={handleToggleWatchlist}
+                onFlightClick={(flight) => setSelectedFlight(flight)}
+              />
+            </div>
+          </div>
         )}
 
         {/* Flight Table */}
@@ -255,6 +354,8 @@ export default function Home() {
           flights={mapFlights}
           isLoading={isLoading}
           onFlightClick={(flight) => setSelectedFlight(flight)}
+          watchlist={watchlist}
+          onToggleWatchlist={handleToggleWatchlist}
         />
       </main>
 
@@ -273,8 +374,9 @@ export default function Home() {
             </a>
             . Обновление каждые 30 секунд. Регион: {selectedRegion.name}
           </div>
-          <div className="text-xs text-gray-600">
-            OpenSky Tracker &copy; {new Date().getFullYear()}
+          <div className="text-xs text-gray-600 flex items-center gap-3">
+            <span>Нажмите <kbd className="px-1 py-0.5 text-[10px] bg-gray-800 rounded border border-gray-700">?</kbd> для горячих клавиш</span>
+            <span>OpenSky Tracker &copy; {new Date().getFullYear()}</span>
           </div>
         </div>
       </footer>
@@ -304,6 +406,9 @@ export default function Home() {
           </AnimatePresence>
         </DialogContent>
       </Dialog>
+
+      {/* Keyboard Shortcuts Overlay */}
+      <KeyboardShortcuts />
     </div>
   );
 }
