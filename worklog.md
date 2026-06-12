@@ -48,3 +48,48 @@ Stage Summary:
 - Framer Motion animations throughout the dashboard
 - Data source indicator (Live/Demo)
 - All features verified working with Agent Browser
+
+---
+Task ID: 3
+Agent: Main Agent
+Task: v3 improvements — Theme, Airports, Watchlist, Keyboard Shortcuts, Toasts
+
+Work Log:
+- Added ThemeToggle component with next-themes (dark/light mode)
+- Added AIRPORTS data (50+ major world airports) in src/lib/airports.ts
+- Added airport markers on the map with ICAO codes, hover tooltips, and toggle button
+- Created Watchlist component with star column in flight table
+- Created KeyboardShortcuts overlay (press ? to show)
+- Added toast notifications (sonner) for data source changes, region changes, watchlist actions
+- Updated layout.tsx with ThemeProvider and Sonner Toaster
+- All features verified with Agent Browser
+
+Stage Summary:
+- Theme toggle (dark/light) with animated Sun/Moon button
+- 50+ airport markers on map with amber dots and ICAO codes
+- Watchlist/bookmarks with star column
+- Keyboard shortcuts overlay (? key)
+- Toast notifications
+
+---
+Task ID: 4
+Agent: Main Agent
+Task: v4 improvements — Advanced Filters, Altitude Profile, Network Status, Mobile Nav
+
+Work Log:
+- Created AdvancedFilters component with altitude/velocity range sliders, country dropdown, quick filter buttons (airborne, climbing, descending)
+- Created AltitudeProfile component with simulated altitude history (30min past) and forecast (10min), shown in flight detail dialog
+- Created NetworkStatus component with signal bars and latency display
+- Created MobileNav component with bottom navigation bar for mobile devices
+- Applied filters to both map and flight table simultaneously
+- Fixed empty string bug in country Select (Radix UI constraint)
+- Fixed CSS parsing error from complex Slider className
+- Fixed applyFilters type reference
+- Verified all features with Agent Browser
+
+Stage Summary:
+- Advanced Filters: collapsible panel with altitude/velocity sliders, country dropdown, quick filters
+- Altitude Profile: simulated altitude chart in flight detail dialog
+- Network Status: signal bars with latency in header
+- Mobile Bottom Navigation: 4-tab nav for mobile
+- All filters apply to both map and table

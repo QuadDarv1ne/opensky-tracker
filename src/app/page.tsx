@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -13,11 +13,15 @@ import StatsCards from '@/components/stats-cards';
 import FlightTable from '@/components/flight-table';
 import Charts from '@/components/charts';
 import FlightDetail from '@/components/flight-detail';
+import AltitudeProfile from '@/components/altitude-profile';
 import RegionSelector, { type Region, REGIONS } from '@/components/region-selector';
 import RefreshTimer from '@/components/refresh-timer';
 import ThemeToggle from '@/components/theme-toggle';
 import Watchlist from '@/components/watchlist';
 import KeyboardShortcuts from '@/components/keyboard-shortcuts';
+import AdvancedFilters, { DEFAULT_FILTERS, type FilterState } from '@/components/advanced-filters';
+import NetworkStatus from '@/components/network-status';
+import MobileNav from '@/components/mobile-nav';
 import { calculateStats, type StateVector, type FlightStats } from '@/lib/opensky';
 import { Plane, RefreshCw, Radio, Clock, ExternalLink, Zap, Keyboard } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -70,7 +74,8 @@ export default function Home() {
   const [selectedRegion, setSelectedRegion] = useState<Region>(REGIONS[0]);
   const [dataSource, setDataSource] = useState<'live' | 'demo'>('live');
   const [watchlist, setWatchlist] = useState<string[]>([]);
-  const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const [activeFilters, setActiveFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [mobileSection, setMobileSection] = useState('map');
   const refreshTimerRef = useRef<(() => void) | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -111,16 +116,16 @@ export default function Home() {
     fetchData();
   }, [fetchData]);
 
-  // Show toast on data source changes
+  // Show toast on data source changes (only on first load)
+  const hasShownSourceToast = useRef(false);
   useEffect(() => {
-    if (!isLoading && dataSource === 'demo') {
-      toast.info('Используются демо-данные — API OpenSky недоступен', {
-        duration: 5000,
-      });
-    } else if (!isLoading && dataSource === 'live') {
-      toast.success('Подключение к OpenSky Network установлено', {
-        duration: 3000,
-      });
+    if (!isLoading && !hasShownSourceToast.current) {
+      hasShownSourceToast.current = true;
+      if (dataSource === 'demo') {
+        toast.info('Используются демо-данные — API OpenSky недоступен', { duration: 5000 });
+      } else {
+        toast.success('Подключение к OpenSky Network установлено', { duration: 3000 });
+      }
     }
   }, [dataSource, isLoading]);
 
@@ -129,7 +134,6 @@ export default function Home() {
     toast.info(`Регион: ${region.name}`, { duration: 2000 });
   }, []);
 
-  // Watchlist toggle
   const handleToggleWatchlist = useCallback((icao24: string) => {
     setWatchlist(prev => {
       if (prev.includes(icao24)) {
@@ -141,40 +145,33 @@ export default function Home() {
     });
   }, []);
 
+  const handleMobileNav = useCallback((section: string) => {
+    setMobileSection(section);
+    const el = document.getElementById(`section-${section}`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
   // Keyboard shortcuts
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
-      ) {
-        return;
-      }
+      ) return;
 
       if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         fetchData();
-      } else if (e.key === 'f' || e.key === 'F') {
-        e.preventDefault();
-        setIsMapFullscreen(prev => !prev);
-      } else if (e.key === 'e' || e.key === 'E') {
-        e.preventDefault();
-        // Trigger CSV export via custom event
-        window.dispatchEvent(new CustomEvent('opensky:export-csv'));
       } else if (e.key === '/' || e.key === 's' || e.key === 'S') {
         e.preventDefault();
-        // Focus search input
         const searchInput = document.querySelector<HTMLInputElement>('input[placeholder*="Поиск"]');
         searchInput?.focus();
       } else if (e.key >= '1' && e.key <= '6') {
         e.preventDefault();
         const regionIndex = parseInt(e.key) - 1;
-        if (regionIndex < REGIONS.length) {
-          handleRegionChange(REGIONS[regionIndex]);
-        }
+        if (regionIndex < REGIONS.length) handleRegionChange(REGIONS[regionIndex]);
       } else if (e.key === 'Escape') {
         setSelectedFlight(null);
-        setIsMapFullscreen(false);
       }
     }
 
@@ -195,6 +192,30 @@ export default function Home() {
     vertical_rate: f.vertical_rate,
   }));
 
+  // Apply filters
+  const filteredFlights = useMemo(() => {
+    return mapFlights.filter(f => {
+      const alt = f.baro_altitude ?? 0;
+      const vel = f.velocity !== null ? f.velocity * 3.6 : 0;
+      const vr = f.vertical_rate ?? 0;
+
+      if (alt < activeFilters.minAltitude || alt > activeFilters.maxAltitude) return false;
+      if (vel < activeFilters.minVelocity || vel > activeFilters.maxVelocity) return false;
+      if (activeFilters.country !== 'all' && f.origin_country !== activeFilters.country) return false;
+      if (activeFilters.onlyAirborne && f.on_ground) return false;
+      if (activeFilters.onlyClimbing && vr <= 0.5) return false;
+      if (activeFilters.onlyDescending && vr >= -0.5) return false;
+
+      return true;
+    });
+  }, [mapFlights, activeFilters]);
+
+  // Get unique countries for filter dropdown
+  const countries = useMemo(() => {
+    const set = new Set(flights.map(f => f.origin_country));
+    return Array.from(set).sort();
+  }, [flights]);
+
   const regionBounds = {
     lamin: Number(selectedRegion.lamin),
     lamax: Number(selectedRegion.lamax),
@@ -203,7 +224,7 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen bg-[#060e1e] text-white flex flex-col">
+    <div className="min-h-screen bg-[#060e1e] text-white flex flex-col pb-16 md:pb-0">
       {/* Header */}
       <header className="sticky top-0 z-50 bg-[#0a1628]/95 backdrop-blur-md border-b border-cyan-900/30">
         <div className="max-w-[1400px] mx-auto px-4 py-3 flex items-center justify-between">
@@ -219,14 +240,13 @@ export default function Home() {
               <h1 className="text-lg font-bold text-white leading-tight">
                 OpenSky Tracker
               </h1>
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-gray-400 hidden sm:block">
                 Мониторинг воздушного трафика в реальном времени
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Refresh Timer */}
             <div className="hidden md:flex items-center gap-2">
               <RefreshTimer
                 intervalMs={REFRESH_INTERVAL}
@@ -243,20 +263,11 @@ export default function Home() {
               </div>
             )}
 
-            {/* Data source indicator */}
-            <div className="flex items-center gap-1">
-              {dataSource === 'live' ? (
-                <>
-                  <Radio className="h-3.5 w-3.5 text-emerald-400 animate-pulse" />
-                  <span className="text-xs text-emerald-400 hidden sm:inline">Live</span>
-                </>
-              ) : (
-                <>
-                  <Zap className="h-3.5 w-3.5 text-amber-400" />
-                  <span className="text-xs text-amber-400 hidden sm:inline">Demo</span>
-                </>
-              )}
-            </div>
+            <NetworkStatus
+              isRefreshing={isRefreshing}
+              lastUpdated={lastUpdated}
+              dataSource={dataSource}
+            />
 
             <ThemeToggle />
 
@@ -264,7 +275,6 @@ export default function Home() {
               variant="outline"
               size="sm"
               onClick={() => {
-                // Toggle keyboard shortcuts via custom event
                 window.dispatchEvent(new KeyboardEvent('keydown', { key: '?' }));
               }}
               className="border-cyan-900/50 text-cyan-300 hover:text-white hover:bg-cyan-900/50"
@@ -307,27 +317,39 @@ export default function Home() {
       {/* Main Content */}
       <main className="max-w-[1400px] mx-auto px-4 py-4 space-y-4 flex-1 w-full">
         {/* Stats Cards */}
-        <StatsCards
-          totalAircraft={stats?.totalAircraft ?? 0}
-          airborne={stats?.airborne ?? 0}
-          onGround={stats?.onGround ?? 0}
-          countries={stats?.countries ?? 0}
-          avgAltitude={stats?.avgAltitude ?? 0}
-          avgVelocity={stats?.avgVelocity ?? 0}
-          isLoading={isLoading}
-        />
+        <div id="section-stats">
+          <StatsCards
+            totalAircraft={stats?.totalAircraft ?? 0}
+            airborne={stats?.airborne ?? 0}
+            onGround={stats?.onGround ?? 0}
+            countries={stats?.countries ?? 0}
+            avgAltitude={stats?.avgAltitude ?? 0}
+            avgVelocity={stats?.avgVelocity ?? 0}
+            isLoading={isLoading}
+          />
+        </div>
 
         {/* Flight Map */}
-        <FlightMap
-          flights={mapFlights}
-          regionBounds={regionBounds}
-          regionId={selectedRegion.id}
-          onFlightClick={(flight) => setSelectedFlight(flight)}
+        <div id="section-map">
+          <FlightMap
+            flights={filteredFlights}
+            regionBounds={regionBounds}
+            regionId={selectedRegion.id}
+            onFlightClick={(flight) => setSelectedFlight(flight)}
+          />
+        </div>
+
+        {/* Advanced Filters */}
+        <AdvancedFilters
+          countries={countries}
+          onFilterChange={setActiveFilters}
+          totalFlights={mapFlights.length}
+          filteredCount={filteredFlights.length}
         />
 
         {/* Charts + Watchlist row */}
         {stats && (
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4" id="section-watchlist">
             <div className="lg:col-span-3">
               <Charts
                 topCountries={stats.topCountries}
@@ -340,7 +362,7 @@ export default function Home() {
             </div>
             <div className="lg:col-span-1">
               <Watchlist
-                flights={mapFlights}
+                flights={filteredFlights}
                 watchlist={watchlist}
                 onToggleWatchlist={handleToggleWatchlist}
                 onFlightClick={(flight) => setSelectedFlight(flight)}
@@ -350,17 +372,19 @@ export default function Home() {
         )}
 
         {/* Flight Table */}
-        <FlightTable
-          flights={mapFlights}
-          isLoading={isLoading}
-          onFlightClick={(flight) => setSelectedFlight(flight)}
-          watchlist={watchlist}
-          onToggleWatchlist={handleToggleWatchlist}
-        />
+        <div id="section-table">
+          <FlightTable
+            flights={filteredFlights}
+            isLoading={isLoading}
+            onFlightClick={(flight) => setSelectedFlight(flight)}
+            watchlist={watchlist}
+            onToggleWatchlist={handleToggleWatchlist}
+          />
+        </div>
       </main>
 
       {/* Footer */}
-      <footer className="mt-auto border-t border-cyan-900/20 bg-[#0a1628]/80">
+      <footer className="mt-auto border-t border-cyan-900/20 bg-[#0a1628]/80 hidden md:block">
         <div className="max-w-[1400px] mx-auto px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="text-xs text-gray-500">
             Данные предоставлены{' '}
@@ -383,7 +407,7 @@ export default function Home() {
 
       {/* Flight Detail Dialog */}
       <Dialog open={!!selectedFlight} onOpenChange={() => setSelectedFlight(null)}>
-        <DialogContent className="bg-[#0d1f3c] border-cyan-900/50 text-white max-w-lg" aria-describedby="flight-detail-description">
+        <DialogContent className="bg-[#0d1f3c] border-cyan-900/50 text-white max-w-2xl max-h-[90vh] overflow-y-auto" aria-describedby="flight-detail-description">
           <DialogHeader>
             <DialogTitle className="text-cyan-300 flex items-center gap-2">
               <p id="flight-detail-description" className="sr-only">Подробная информация о рейсе</p>
@@ -399,8 +423,10 @@ export default function Home() {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
                 transition={{ duration: 0.2 }}
+                className="space-y-4"
               >
                 <FlightDetail flight={selectedFlight} />
+                <AltitudeProfile flight={selectedFlight} />
               </motion.div>
             )}
           </AnimatePresence>
@@ -409,6 +435,12 @@ export default function Home() {
 
       {/* Keyboard Shortcuts Overlay */}
       <KeyboardShortcuts />
+
+      {/* Mobile Bottom Navigation */}
+      <MobileNav
+        activeSection={mobileSection}
+        onNavigate={handleMobileNav}
+      />
     </div>
   );
 }
