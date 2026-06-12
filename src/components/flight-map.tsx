@@ -1,0 +1,257 @@
+'use client';
+
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Plane } from 'lucide-react';
+
+interface FlightMapProps {
+  flights: {
+    icao24: string;
+    callsign: string | null;
+    origin_country: string;
+    longitude: number | null;
+    latitude: number | null;
+    baro_altitude: number | null;
+    on_ground: boolean;
+    velocity: number | null;
+    true_track: number | null;
+  }[];
+  onFlightClick?: (flight: FlightMapProps['flights'][0]) => void;
+}
+
+// Simplified world map coordinates (major landmass outlines)
+const CONTINENT_PATHS = [
+  // Europe
+  'M480,130 L510,120 L540,115 L560,120 L575,130 L580,150 L575,165 L560,175 L540,180 L520,185 L500,180 L485,170 L475,155 L475,140 Z',
+  // Asia (simplified)
+  'M580,110 L620,95 L670,85 L720,90 L760,100 L790,115 L800,140 L790,160 L760,175 L720,185 L680,190 L640,185 L610,175 L590,160 L580,140 Z',
+  // Africa
+  'M490,195 L520,185 L550,190 L570,205 L575,235 L570,270 L555,300 L535,320 L510,325 L490,315 L480,290 L475,260 L478,230 L485,210 Z',
+  // North America
+  'M100,100 L140,85 L180,80 L220,90 L250,110 L260,140 L255,170 L240,195 L220,210 L195,220 L170,225 L145,220 L125,210 L110,195 L100,175 L95,150 L95,125 Z',
+  // South America
+  'M200,240 L220,230 L240,235 L255,255 L260,285 L255,320 L245,355 L230,380 L215,395 L200,390 L190,370 L185,340 L183,310 L185,280 L190,260 Z',
+  // Australia
+  'M720,280 L755,270 L785,275 L800,290 L795,310 L780,325 L755,330 L735,320 L720,305 L718,290 Z',
+  // Russia/North Asia
+  'M560,60 L600,50 L660,45 L730,50 L790,60 L830,75 L840,95 L830,110 L800,115 L760,105 L710,95 L660,90 L610,95 L575,105 L560,95 L555,75 Z',
+];
+
+// Map projection bounds
+const MAP_WIDTH = 900;
+const MAP_HEIGHT = 450;
+const LON_MIN = -180;
+const LON_MAX = 180;
+const LAT_MIN = -60;
+const LAT_MAX = 80;
+
+function projectPoint(lon: number, lat: number): { x: number; y: number } {
+  const x = ((lon - LON_MIN) / (LON_MAX - LON_MIN)) * MAP_WIDTH;
+  const y = ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * MAP_HEIGHT;
+  return { x, y };
+}
+
+export default function FlightMap({ flights, onFlightClick }: FlightMapProps) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [viewBox, setViewBox] = useState(`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [viewBoxStart, setViewBoxStart] = useState({ x: 0, y: 0, w: 0, h: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [hoveredFlight, setHoveredFlight] = useState<string | null>(null);
+
+  const positionedFlights = flights.filter(
+    f => f.longitude !== null && f.latitude !== null && !f.on_ground
+  );
+
+  const handleWheel = useCallback((e: React.WheelEvent) => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 1.1 : 0.9;
+    const newZoom = Math.max(0.5, Math.min(8, zoom * factor));
+    setZoom(newZoom);
+
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    const mouseX = ((e.clientX - rect.left) / rect.width) * MAP_WIDTH;
+    const mouseY = ((e.clientY - rect.top) / rect.height) * MAP_HEIGHT;
+
+    const newW = MAP_WIDTH / newZoom;
+    const newH = MAP_HEIGHT / newZoom;
+
+    const oldVB = viewBox.split(' ').map(Number);
+    const oldX = oldVB[0];
+    const oldY = oldVB[1];
+
+    const newX = oldX + (mouseX - oldX) * (1 - 1 / factor);
+    const newY = oldY + (mouseY - oldY) * (1 - 1 / factor);
+
+    setViewBox(`${newX} ${newY} ${newW} ${newH}`);
+  }, [zoom, viewBox]);
+
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    setIsDragging(true);
+    setDragStart({ x: e.clientX, y: e.clientY });
+    const parts = viewBox.split(' ').map(Number);
+    setViewBoxStart({ x: parts[0], y: parts[1], w: parts[2], h: parts[3] });
+  }, [viewBox]);
+
+  const handleMouseMove = useCallback((e: React.MouseEvent) => {
+    if (!isDragging) return;
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    const scale = viewBoxStart.w / rect.width;
+    const dx = (e.clientX - dragStart.x) * scale;
+    const dy = (e.clientY - dragStart.y) * scale;
+
+    setViewBox(`${viewBoxStart.x - dx} ${viewBoxStart.y - dy} ${viewBoxStart.w} ${viewBoxStart.h}`);
+  }, [isDragging, dragStart, viewBoxStart]);
+
+  const handleMouseUp = useCallback(() => {
+    setIsDragging(false);
+  }, []);
+
+  const resetView = () => {
+    setZoom(1);
+    setViewBox(`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`);
+  };
+
+  // Altitude-based color
+  function getAltitudeColor(altitude: number | null): string {
+    if (altitude === null) return '#6b7280';
+    if (altitude < 2000) return '#22c55e';
+    if (altitude < 5000) return '#eab308';
+    if (altitude < 8000) return '#f97316';
+    if (altitude < 11000) return '#ef4444';
+    return '#a855f7';
+  }
+
+  // Grid lines
+  const gridLines = [];
+  for (let lon = -180; lon <= 180; lon += 30) {
+    const p1 = projectPoint(lon, LAT_MAX);
+    const p2 = projectPoint(lon, LAT_MIN);
+    gridLines.push(
+      <line key={`lon-${lon}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#1e3a5f" strokeWidth="0.3" />
+    );
+  }
+  for (let lat = -60; lat <= 80; lat += 20) {
+    const p1 = projectPoint(LON_MIN, lat);
+    const p2 = projectPoint(LON_MAX, lat);
+    gridLines.push(
+      <line key={`lat-${lat}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#1e3a5f" strokeWidth="0.3" />
+    );
+  }
+
+  return (
+    <TooltipProvider delayDuration={100}>
+      <Card className="overflow-hidden border-0 bg-[#0a1628]">
+        <CardHeader className="pb-2 flex flex-row items-center justify-between">
+          <CardTitle className="text-white text-lg flex items-center gap-2">
+            <Plane className="h-5 w-5 text-cyan-400" />
+            Карта воздушного трафика
+          </CardTitle>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline" className="text-cyan-400 border-cyan-800 bg-cyan-950/50">
+              {positionedFlights.length} рейсов в воздухе
+            </Badge>
+            <button
+              onClick={resetView}
+              className="text-xs text-cyan-400 hover:text-cyan-300 bg-cyan-950/50 border border-cyan-800 px-2 py-1 rounded transition-colors"
+            >
+              Сбросить вид
+            </button>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="relative">
+            <svg
+              ref={svgRef}
+              viewBox={viewBox}
+              className="w-full cursor-grab active:cursor-grabbing"
+              style={{ height: '500px', background: '#0a1628' }}
+              onWheel={handleWheel}
+              onMouseDown={handleMouseDown}
+              onMouseMove={handleMouseMove}
+              onMouseUp={handleMouseUp}
+              onMouseLeave={handleMouseUp}
+            >
+              {/* Ocean background */}
+              <rect x="0" y="0" width={MAP_WIDTH} height={MAP_HEIGHT} fill="#0c1e36" />
+
+              {/* Grid */}
+              {gridLines}
+
+              {/* Continents */}
+              {CONTINENT_PATHS.map((path, i) => (
+                <path
+                  key={i}
+                  d={path}
+                  fill="#162d4a"
+                  stroke="#1e4a7a"
+                  strokeWidth="0.5"
+                  opacity="0.8"
+                />
+              ))}
+
+              {/* Flight markers */}
+              {positionedFlights.map((flight) => {
+                if (flight.longitude === null || flight.latitude === null) return null;
+                const pos = projectPoint(flight.longitude, flight.latitude);
+                const color = getAltitudeColor(flight.baro_altitude);
+                const rotation = flight.true_track ?? 0;
+                const isHovered = hoveredFlight === flight.icao24;
+
+                return (
+                  <g
+                    key={flight.icao24}
+                    transform={`translate(${pos.x}, ${pos.y}) rotate(${rotation})`}
+                    onClick={() => onFlightClick?.(flight)}
+                    onMouseEnter={() => setHoveredFlight(flight.icao24)}
+                    onMouseLeave={() => setHoveredFlight(null)}
+                    className="cursor-pointer"
+                  >
+                    <polygon
+                      points={isHovered ? "0,-6 3,3 -3,3" : "0,-4 2,2 -2,2"}
+                      fill={color}
+                      stroke={isHovered ? '#fff' : 'none'}
+                      strokeWidth={isHovered ? 1 : 0}
+                      opacity={0.9}
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+
+            {/* Legend */}
+            <div className="absolute bottom-3 left-3 bg-[#0a1628]/90 backdrop-blur-sm border border-cyan-900/50 rounded-lg p-3 text-xs">
+              <div className="text-cyan-300 font-semibold mb-2">Высота (м)</div>
+              <div className="flex flex-col gap-1">
+                {[
+                  { color: '#22c55e', label: '< 2,000 м' },
+                  { color: '#eab308', label: '2,000-5,000 м' },
+                  { color: '#f97316', label: '5,000-8,000 м' },
+                  { color: '#ef4444', label: '8,000-11,000 м' },
+                  { color: '#a855f7', label: '> 11,000 м' },
+                ].map(({ color, label }) => (
+                  <div key={label} className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: color }} />
+                    <span className="text-gray-300">{label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Zoom indicator */}
+            <div className="absolute top-3 right-3 bg-[#0a1628]/90 backdrop-blur-sm border border-cyan-900/50 rounded-lg px-2 py-1 text-xs text-cyan-300">
+              ×{zoom.toFixed(1)}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </TooltipProvider>
+  );
+}
