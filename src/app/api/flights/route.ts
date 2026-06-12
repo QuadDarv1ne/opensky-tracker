@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const lamin = searchParams.get('lamin') ?? '45';
+  const lamin = searchParams.get('lamin') ?? '35';
   const lamax = searchParams.get('lamax') ?? '72';
   const lomin = searchParams.get('lomin') ?? '-15';
   const lomax = searchParams.get('lomax') ?? '45';
@@ -22,43 +22,55 @@ export async function GET(request: Request) {
 
     if (!response.ok) {
       // If API is rate-limited or down, return demo data
-      return NextResponse.json(generateDemoData());
+      const demo = generateDemoData(lamin, lamax, lomin, lomax);
+      return NextResponse.json({ ...demo, _demo: true });
     }
 
     const data = await response.json();
     return NextResponse.json(data);
   } catch {
     // Return demo data on error
-    return NextResponse.json(generateDemoData());
+    const demo = generateDemoData(lamin, lamax, lomin, lomax);
+    return NextResponse.json({ ...demo, _demo: true });
   }
 }
 
-function generateDemoData() {
+function generateDemoData(lamin: string, lamax: string, lomin: string, lomax: string) {
+  const minLat = Number(lamin);
+  const maxLat = Number(lamax);
+  const minLon = Number(lomin);
+  const maxLon = Number(lomax);
+
   const countries = [
     'United States', 'Germany', 'United Kingdom', 'France', 'China',
     'Japan', 'Brazil', 'Canada', 'Australia', 'India',
     'Italy', 'Spain', 'Netherlands', 'Switzerland', 'UAE',
     'Turkey', 'Russia', 'South Korea', 'Singapore', 'Ireland',
+    'Poland', 'Austria', 'Norway', 'Sweden', 'Finland',
+    'Denmark', 'Portugal', 'Greece', 'Czech Republic', 'Belgium',
+    'Malta', 'Croatia', 'Romania', 'Hungary', 'Bulgaria',
+    'Morocco', 'Egypt', 'Israel', 'Saudi Arabia', 'Qatar',
   ];
 
   const callsigns = [
     'AAL', 'UAL', 'DLH', 'BAW', 'AFR', 'ACA', 'KLM', 'SIA',
     'QFA', 'ETH', 'EK', 'THY', 'JAL', 'KAL', 'AZA', 'IBE',
     'SWR', 'RYR', 'EZY', 'TRA', 'DAL', 'SWA', 'FDX', 'UPS',
+    'LOT', 'AUA', 'SAS', 'TAP', 'ELY', 'PGT', 'PGL', 'WZZ',
   ];
 
   const states = [];
-  const count = 200 + Math.floor(Math.random() * 100);
+  const count = 200 + Math.floor(Math.random() * 150);
 
   for (let i = 0; i < count; i++) {
-    const onGround = Math.random() < 0.15;
-    const hasPosition = Math.random() > 0.05;
-    const lat = 45 + Math.random() * 27;
-    const lon = -15 + Math.random() * 60;
+    const onGround = Math.random() < 0.12;
+    const hasPosition = Math.random() > 0.03;
+    const lat = minLat + Math.random() * (maxLat - minLat);
+    const lon = minLon + Math.random() * (maxLon - minLon);
     const altitude = onGround ? 0 : 1000 + Math.random() * 11000;
     const velocity = onGround ? 0 : 80 + Math.random() * 250;
     const airline = callsigns[Math.floor(Math.random() * callsigns.length)];
-    const flightNum = Math.floor(100 + Math.random() * 900);
+    const flightNum = Math.floor(10 + Math.random() * 9990);
 
     states.push([
       `a${Math.random().toString(36).substring(2, 8)}`,

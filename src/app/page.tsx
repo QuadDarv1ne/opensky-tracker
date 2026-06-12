@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -8,14 +8,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 import FlightMap from '@/components/flight-map';
 import StatsCards from '@/components/stats-cards';
 import FlightTable from '@/components/flight-table';
 import Charts from '@/components/charts';
+import FlightDetail from '@/components/flight-detail';
+import RegionSelector, { type Region, REGIONS } from '@/components/region-selector';
+import RefreshTimer from '@/components/refresh-timer';
 import { calculateStats, type StateVector, type FlightStats } from '@/lib/opensky';
-import { Plane, RefreshCw, Radio, Clock, ExternalLink } from 'lucide-react';
+import { Plane, RefreshCw, Radio, Clock, ExternalLink, Zap } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 
 interface SelectedFlight {
   icao24: string;
@@ -52,6 +54,8 @@ function parseStateVector(state: unknown[]): StateVector {
   };
 }
 
+const REFRESH_INTERVAL = 30000;
+
 export default function Home() {
   const [flights, setFlights] = useState<StateVector[]>([]);
   const [stats, setStats] = useState<FlightStats | null>(null);
@@ -59,11 +63,15 @@ export default function Home() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [selectedFlight, setSelectedFlight] = useState<SelectedFlight | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [selectedRegion, setSelectedRegion] = useState<Region>(REGIONS[0]);
+  const [dataSource, setDataSource] = useState<'live' | 'demo'>('live');
+  const refreshTimerRef = useRef<(() => void) | null>(null);
 
   const fetchData = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      const res = await fetch('/api/flights');
+      const { lamin, lamax, lomin, lomax } = selectedRegion;
+      const res = await fetch(`/api/flights?lamin=${lamin}&lamax=${lamax}&lomin=${lomin}&lomax=${lomax}`);
       const data = await res.json();
 
       if (data.states && Array.isArray(data.states)) {
@@ -71,20 +79,37 @@ export default function Home() {
         setFlights(parsed);
         setStats(calculateStats(parsed));
         setLastUpdated(new Date());
+
+        // Detect if we're using demo data
+        if (data._demo) {
+          setDataSource('demo');
+        } else {
+          setDataSource('live');
+        }
       }
     } catch (err) {
       console.error('Failed to fetch flight data:', err);
+      setDataSource('demo');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
+  }, [selectedRegion]);
+
+  // Register refresh callback for timer
+  refreshTimerRef.current = fetchData;
+
+  const handleTimerRefresh = useCallback(() => {
+    refreshTimerRef.current?.();
   }, []);
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 30000);
-    return () => clearInterval(interval);
   }, [fetchData]);
+
+  const handleRegionChange = useCallback((region: Region) => {
+    setSelectedRegion(region);
+  }, []);
 
   const mapFlights = flights.map(f => ({
     icao24: f.icao24,
@@ -99,15 +124,26 @@ export default function Home() {
     vertical_rate: f.vertical_rate,
   }));
 
+  const regionBounds = {
+    lamin: Number(selectedRegion.lamin),
+    lamax: Number(selectedRegion.lamax),
+    lomin: Number(selectedRegion.lomin),
+    lomax: Number(selectedRegion.lomax),
+  };
+
   return (
-    <div className="min-h-screen bg-[#060e1e] text-white">
+    <div className="min-h-screen bg-[#060e1e] text-white flex flex-col">
       {/* Header */}
       <header className="sticky top-0 z-50 bg-[#0a1628]/95 backdrop-blur-md border-b border-cyan-900/30">
         <div className="max-w-[1400px] mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="bg-cyan-500/10 p-2 rounded-lg border border-cyan-500/20">
+            <motion.div
+              className="bg-cyan-500/10 p-2 rounded-lg border border-cyan-500/20"
+              whileHover={{ scale: 1.05, rotate: 5 }}
+              transition={{ type: 'spring', stiffness: 400 }}
+            >
               <Plane className="h-6 w-6 text-cyan-400" />
-            </div>
+            </motion.div>
             <div>
               <h1 className="text-lg font-bold text-white leading-tight">
                 OpenSky Tracker
@@ -118,17 +154,39 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* Refresh Timer */}
+            <div className="hidden md:flex items-center gap-2">
+              <RefreshTimer
+                intervalMs={REFRESH_INTERVAL}
+                onRefresh={handleTimerRefresh}
+                lastUpdated={lastUpdated}
+                isRefreshing={isRefreshing}
+              />
+            </div>
+
             {lastUpdated && (
               <div className="hidden sm:flex items-center gap-1.5 text-xs text-gray-400">
                 <Clock className="h-3.5 w-3.5" />
                 {lastUpdated.toLocaleTimeString('ru-RU')}
               </div>
             )}
+
+            {/* Data source indicator */}
             <div className="flex items-center gap-1">
-              <Radio className="h-3.5 w-3.5 text-emerald-400 animate-pulse" />
-              <span className="text-xs text-emerald-400">Live</span>
+              {dataSource === 'live' ? (
+                <>
+                  <Radio className="h-3.5 w-3.5 text-emerald-400 animate-pulse" />
+                  <span className="text-xs text-emerald-400 hidden sm:inline">Live</span>
+                </>
+              ) : (
+                <>
+                  <Zap className="h-3.5 w-3.5 text-amber-400" />
+                  <span className="text-xs text-amber-400 hidden sm:inline">Demo</span>
+                </>
+              )}
             </div>
+
             <Button
               variant="outline"
               size="sm"
@@ -136,8 +194,8 @@ export default function Home() {
               disabled={isRefreshing}
               className="border-cyan-900/50 text-cyan-300 hover:text-white hover:bg-cyan-900/50"
             >
-              <RefreshCw className={`h-4 w-4 mr-1 ${isRefreshing ? 'animate-spin' : ''}`} />
-              Обновить
+              <RefreshCw className={`h-4 w-4 sm:mr-1 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Обновить</span>
             </Button>
             <a
               href="https://opensky-network.org/"
@@ -150,10 +208,18 @@ export default function Home() {
             </a>
           </div>
         </div>
+
+        {/* Region Selector */}
+        <div className="max-w-[1400px] mx-auto px-4 pb-2">
+          <RegionSelector
+            selectedRegion={selectedRegion.id}
+            onRegionChange={handleRegionChange}
+          />
+        </div>
       </header>
 
       {/* Main Content */}
-      <main className="max-w-[1400px] mx-auto px-4 py-4 space-y-4">
+      <main className="max-w-[1400px] mx-auto px-4 py-4 space-y-4 flex-1 w-full">
         {/* Stats Cards */}
         <StatsCards
           totalAircraft={stats?.totalAircraft ?? 0}
@@ -168,6 +234,7 @@ export default function Home() {
         {/* Flight Map */}
         <FlightMap
           flights={mapFlights}
+          regionBounds={regionBounds}
           onFlightClick={(flight) => setSelectedFlight(flight)}
         />
 
@@ -184,7 +251,11 @@ export default function Home() {
         )}
 
         {/* Flight Table */}
-        <FlightTable flights={mapFlights} isLoading={isLoading} />
+        <FlightTable
+          flights={mapFlights}
+          isLoading={isLoading}
+          onFlightClick={(flight) => setSelectedFlight(flight)}
+        />
       </main>
 
       {/* Footer */}
@@ -200,7 +271,7 @@ export default function Home() {
             >
               OpenSky Network
             </a>
-            . Обновление каждые 30 секунд.
+            . Обновление каждые 30 секунд. Регион: {selectedRegion.name}
           </div>
           <div className="text-xs text-gray-600">
             OpenSky Tracker &copy; {new Date().getFullYear()}
@@ -210,111 +281,27 @@ export default function Home() {
 
       {/* Flight Detail Dialog */}
       <Dialog open={!!selectedFlight} onOpenChange={() => setSelectedFlight(null)}>
-        <DialogContent className="bg-[#0d1f3c] border-cyan-900/50 text-white max-w-md">
+        <DialogContent className="bg-[#0d1f3c] border-cyan-900/50 text-white max-w-lg" aria-describedby="flight-detail-description">
           <DialogHeader>
             <DialogTitle className="text-cyan-300 flex items-center gap-2">
+              <p id="flight-detail-description" className="sr-only">Подробная информация о рейсе</p>
               <Plane className="h-5 w-5" />
               {selectedFlight?.callsign ?? selectedFlight?.icao24 ?? 'Рейс'}
             </DialogTitle>
           </DialogHeader>
-          {selectedFlight && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="text-xs text-gray-400">ICAO24</div>
-                  <div className="text-sm font-mono text-white">{selectedFlight.icao24}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-400">Позывной</div>
-                  <div className="text-sm font-mono text-white">
-                    {selectedFlight.callsign ?? '—'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-400">Страна</div>
-                  <div className="text-sm text-white">{selectedFlight.origin_country}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-400">Статус</div>
-                  {selectedFlight.on_ground ? (
-                    <Badge variant="outline" className="text-amber-400 border-amber-600/30 bg-amber-950/30">
-                      На земле
-                    </Badge>
-                  ) : (
-                    <Badge variant="outline" className="text-emerald-400 border-emerald-600/30 bg-emerald-950/30">
-                      В воздухе
-                    </Badge>
-                  )}
-                </div>
-              </div>
-
-              <Separator className="bg-cyan-900/30" />
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="text-xs text-gray-400">Высота</div>
-                  <div className="text-sm text-white font-mono">
-                    {selectedFlight.baro_altitude !== null
-                      ? `${Math.round(selectedFlight.baro_altitude).toLocaleString()} м`
-                      : '—'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-400">Скорость</div>
-                  <div className="text-sm text-white font-mono">
-                    {selectedFlight.velocity !== null
-                      ? `${Math.round(selectedFlight.velocity * 3.6)} км/ч`
-                      : '—'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-400">Курс</div>
-                  <div className="text-sm text-white font-mono">
-                    {selectedFlight.true_track !== null
-                      ? `${Math.round(selectedFlight.true_track)}°`
-                      : '—'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-400">Верт. скорость</div>
-                  <div className="text-sm font-mono">
-                    {selectedFlight.vertical_rate !== null ? (
-                      <span
-                        className={
-                          selectedFlight.vertical_rate > 0
-                            ? 'text-emerald-400'
-                            : selectedFlight.vertical_rate < 0
-                            ? 'text-rose-400'
-                            : 'text-white'
-                        }
-                      >
-                        {selectedFlight.vertical_rate > 0 ? '+' : ''}
-                        {Math.round(selectedFlight.vertical_rate)} м/с
-                      </span>
-                    ) : (
-                      <span className="text-gray-500">—</span>
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-400">Широта</div>
-                  <div className="text-sm text-white font-mono">
-                    {selectedFlight.latitude !== null
-                      ? selectedFlight.latitude.toFixed(4)
-                      : '—'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-400">Долгота</div>
-                  <div className="text-sm text-white font-mono">
-                    {selectedFlight.longitude !== null
-                      ? selectedFlight.longitude.toFixed(4)
-                      : '—'}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+          <AnimatePresence mode="wait">
+            {selectedFlight && (
+              <motion.div
+                key={selectedFlight.icao24}
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ duration: 0.2 }}
+              >
+                <FlightDetail flight={selectedFlight} />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </DialogContent>
       </Dialog>
     </div>

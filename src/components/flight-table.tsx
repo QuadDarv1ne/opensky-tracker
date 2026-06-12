@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -13,8 +13,16 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Search, Plane, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
+import { Search, Plane, ArrowUpDown, ArrowUp, ArrowDown, Download, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { motion, AnimatePresence } from 'framer-motion';
 
 interface FlightTableProps {
   flights: {
@@ -30,6 +38,7 @@ interface FlightTableProps {
     vertical_rate: number | null;
   }[];
   isLoading: boolean;
+  onFlightClick?: (flight: FlightTableProps['flights'][0]) => void;
 }
 
 type SortField = 'callsign' | 'origin_country' | 'altitude' | 'velocity' | 'vertical_rate';
@@ -44,11 +53,14 @@ function SortIcon({ field, currentField, currentDir }: { field: SortField; curre
   );
 }
 
-export default function FlightTable({ flights, isLoading }: FlightTableProps) {
+const PAGE_SIZE = 50;
+
+export default function FlightTable({ flights, isLoading, onFlightClick }: FlightTableProps) {
   const [search, setSearch] = useState('');
   const [showAirborneOnly, setShowAirborneOnly] = useState(true);
   const [sortField, setSortField] = useState<SortField>('altitude');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [page, setPage] = useState(0);
 
   const filteredFlights = useMemo(() => {
     let result = flights;
@@ -101,8 +113,11 @@ export default function FlightTable({ flights, isLoading }: FlightTableProps) {
       return sortDir === 'asc' ? (aVal as number) - (bVal as number) : (bVal as number) - (aVal as number);
     });
 
-    return result.slice(0, 200);
+    return result;
   }, [flights, search, showAirborneOnly, sortField, sortDir]);
+
+  const totalPages = Math.ceil(filteredFlights.length / PAGE_SIZE);
+  const paginatedFlights = filteredFlights.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -111,7 +126,34 @@ export default function FlightTable({ flights, isLoading }: FlightTableProps) {
       setSortField(field);
       setSortDir('desc');
     }
+    setPage(0);
   };
+
+  // CSV export
+  const exportCSV = useCallback(() => {
+    const headers = ['ICAO24', 'Позывной', 'Страна', 'Широта', 'Долгота', 'Высота(м)', 'Скорость(км/ч)', 'Курс', 'Верт.скорость(м/с)', 'Статус'];
+    const rows = filteredFlights.map(f => [
+      f.icao24,
+      f.callsign ?? '',
+      f.origin_country,
+      f.latitude?.toFixed(4) ?? '',
+      f.longitude?.toFixed(4) ?? '',
+      f.baro_altitude !== null ? Math.round(f.baro_altitude) : '',
+      f.velocity !== null ? Math.round(f.velocity * 3.6) : '',
+      f.true_track !== null ? Math.round(f.true_track) : '',
+      f.vertical_rate !== null ? Math.round(f.vertical_rate) : '',
+      f.on_ground ? 'На земле' : 'В воздухе',
+    ]);
+
+    const csvContent = [headers, ...rows].map(row => row.join(',')).join('\n');
+    const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `opensky-flights-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, [filteredFlights]);
 
   if (isLoading) {
     return (
@@ -127,136 +169,200 @@ export default function FlightTable({ flights, isLoading }: FlightTableProps) {
   }
 
   return (
-    <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30">
-      <CardHeader className="pb-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <CardTitle className="text-white text-lg flex items-center gap-2">
-            <Plane className="h-5 w-5 text-cyan-400" />
-            Таблица рейсов
-          </CardTitle>
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1 sm:flex-initial">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
-              <Input
-                placeholder="Поиск по позывному, стране..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="pl-8 bg-[#0a1628] border-cyan-900/50 text-white placeholder:text-gray-500 h-9 w-full sm:w-64"
-              />
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.5, delay: 0.2 }}
+    >
+      <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30">
+        <CardHeader className="pb-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <CardTitle className="text-white text-lg flex items-center gap-2">
+              <Plane className="h-5 w-5 text-cyan-400" />
+              Таблица рейсов
+              <Badge variant="outline" className="text-cyan-400 border-cyan-800 bg-cyan-950/50 text-xs ml-1">
+                {filteredFlights.length}
+              </Badge>
+            </CardTitle>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative flex-1 sm:flex-initial">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+                <Input
+                  placeholder="Поиск по позывному, стране..."
+                  value={search}
+                  onChange={e => { setSearch(e.target.value); setPage(0); }}
+                  className="pl-8 bg-[#0a1628] border-cyan-900/50 text-white placeholder:text-gray-500 h-9 w-full sm:w-64"
+                />
+              </div>
+              <Button
+                variant={showAirborneOnly ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => { setShowAirborneOnly(!showAirborneOnly); setPage(0); }}
+                className={
+                  showAirborneOnly
+                    ? 'bg-cyan-600 hover:bg-cyan-700 text-white'
+                    : 'border-cyan-900/50 text-gray-400 hover:text-white'
+                }
+              >
+                {showAirborneOnly ? 'В воздухе' : 'Все рейсы'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={exportCSV}
+                className="border-cyan-900/50 text-cyan-300 hover:text-white hover:bg-cyan-900/50"
+                title="Экспорт в CSV"
+              >
+                <Download className="h-4 w-4 sm:mr-1" />
+                <span className="hidden sm:inline">CSV</span>
+              </Button>
             </div>
-            <Button
-              variant={showAirborneOnly ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setShowAirborneOnly(!showAirborneOnly)}
-              className={
-                showAirborneOnly
-                  ? 'bg-cyan-600 hover:bg-cyan-700 text-white'
-                  : 'border-cyan-900/50 text-gray-400 hover:text-white'
-              }
-            >
-              {showAirborneOnly ? '✈ В воздухе' : '🌍 Все рейсы'}
-            </Button>
           </div>
-        </div>
-      </CardHeader>
-      <CardContent className="p-0">
-        <ScrollArea className="h-[400px]">
-          <Table>
-            <TableHeader>
-              <TableRow className="border-cyan-900/30 hover:bg-transparent">
-                <TableHead className="text-cyan-300 font-semibold">
-                  <button className="flex items-center" onClick={() => handleSort('callsign')}>
-                    Позывной <SortIcon field="callsign" currentField={sortField} currentDir={sortDir} />
-                  </button>
-                </TableHead>
-                <TableHead className="text-cyan-300 font-semibold">
-                  <button className="flex items-center" onClick={() => handleSort('origin_country')}>
-                    Страна <SortIcon field="origin_country" currentField={sortField} currentDir={sortDir} />
-                  </button>
-                </TableHead>
-                <TableHead className="text-cyan-300 font-semibold">
-                  <button className="flex items-center" onClick={() => handleSort('altitude')}>
-                    Высота (м) <SortIcon field="altitude" currentField={sortField} currentDir={sortDir} />
-                  </button>
-                </TableHead>
-                <TableHead className="text-cyan-300 font-semibold">
-                  <button className="flex items-center" onClick={() => handleSort('velocity')}>
-                    Скорость (км/ч) <SortIcon field="velocity" currentField={sortField} currentDir={sortDir} />
-                  </button>
-                </TableHead>
-                <TableHead className="text-cyan-300 font-semibold">
-                  <button className="flex items-center" onClick={() => handleSort('vertical_rate')}>
-                    Верт. скорость <SortIcon field="vertical_rate" currentField={sortField} currentDir={sortDir} />
-                  </button>
-                </TableHead>
-                <TableHead className="text-cyan-300 font-semibold">Статус</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredFlights.map((flight) => (
-                <TableRow
-                  key={flight.icao24}
-                  className="border-cyan-900/20 hover:bg-cyan-950/30"
-                >
-                  <TableCell className="text-white font-mono text-sm">
-                    {flight.callsign ?? flight.icao24}
-                  </TableCell>
-                  <TableCell className="text-gray-300 text-sm">
-                    {flight.origin_country}
-                  </TableCell>
-                  <TableCell className="text-gray-300 text-sm font-mono">
-                    {flight.baro_altitude !== null
-                      ? Math.round(flight.baro_altitude).toLocaleString()
-                      : '—'}
-                  </TableCell>
-                  <TableCell className="text-gray-300 text-sm font-mono">
-                    {flight.velocity !== null
-                      ? Math.round(flight.velocity * 3.6).toLocaleString()
-                      : '—'}
-                  </TableCell>
-                  <TableCell className="text-sm font-mono">
-                    {flight.vertical_rate !== null ? (
-                      <span
-                        className={
-                          flight.vertical_rate > 0
-                            ? 'text-emerald-400'
-                            : flight.vertical_rate < 0
-                            ? 'text-rose-400'
-                            : 'text-gray-300'
-                        }
-                      >
-                        {flight.vertical_rate > 0 ? '+' : ''}
-                        {Math.round(flight.vertical_rate)}
-                      </span>
-                    ) : (
-                      <span className="text-gray-500">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {flight.on_ground ? (
-                      <Badge variant="outline" className="text-amber-400 border-amber-600/30 bg-amber-950/30 text-xs">
-                        Земля
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-emerald-400 border-emerald-600/30 bg-emerald-950/30 text-xs">
-                        В воздухе
-                      </Badge>
-                    )}
-                  </TableCell>
+        </CardHeader>
+        <CardContent className="p-0">
+          <ScrollArea className="h-[400px]">
+            <Table>
+              <TableHeader>
+                <TableRow className="border-cyan-900/30 hover:bg-transparent">
+                  <TableHead className="text-cyan-300 font-semibold">
+                    <button className="flex items-center" onClick={() => handleSort('callsign')}>
+                      Позывной <SortIcon field="callsign" currentField={sortField} currentDir={sortDir} />
+                    </button>
+                  </TableHead>
+                  <TableHead className="text-cyan-300 font-semibold">
+                    <button className="flex items-center" onClick={() => handleSort('origin_country')}>
+                      Страна <SortIcon field="origin_country" currentField={sortField} currentDir={sortDir} />
+                    </button>
+                  </TableHead>
+                  <TableHead className="text-cyan-300 font-semibold">
+                    <button className="flex items-center" onClick={() => handleSort('altitude')}>
+                      Высота (м) <SortIcon field="altitude" currentField={sortField} currentDir={sortDir} />
+                    </button>
+                  </TableHead>
+                  <TableHead className="text-cyan-300 font-semibold">
+                    <button className="flex items-center" onClick={() => handleSort('velocity')}>
+                      Скорость (км/ч) <SortIcon field="velocity" currentField={sortField} currentDir={sortDir} />
+                    </button>
+                  </TableHead>
+                  <TableHead className="text-cyan-300 font-semibold">
+                    <button className="flex items-center" onClick={() => handleSort('vertical_rate')}>
+                      Верт. скорость <SortIcon field="vertical_rate" currentField={sortField} currentDir={sortDir} />
+                    </button>
+                  </TableHead>
+                  <TableHead className="text-cyan-300 font-semibold">Статус</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          {filteredFlights.length === 0 && (
-            <div className="text-center text-gray-400 py-8">
-              Рейсы не найдены
+              </TableHeader>
+              <TableBody>
+                <AnimatePresence mode="popLayout">
+                  {paginatedFlights.map((flight) => (
+                    <motion.tr
+                      key={flight.icao24}
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: 10 }}
+                      transition={{ duration: 0.2 }}
+                      className="border-cyan-900/20 hover:bg-cyan-950/30 cursor-pointer"
+                      onClick={() => onFlightClick?.(flight)}
+                    >
+                      <TableCell className="text-white font-mono text-sm">
+                        {flight.callsign ?? flight.icao24}
+                      </TableCell>
+                      <TableCell className="text-gray-300 text-sm">
+                        {flight.origin_country}
+                      </TableCell>
+                      <TableCell className="text-gray-300 text-sm font-mono">
+                        {flight.baro_altitude !== null
+                          ? Math.round(flight.baro_altitude).toLocaleString()
+                          : '—'}
+                      </TableCell>
+                      <TableCell className="text-gray-300 text-sm font-mono">
+                        {flight.velocity !== null
+                          ? Math.round(flight.velocity * 3.6).toLocaleString()
+                          : '—'}
+                      </TableCell>
+                      <TableCell className="text-sm font-mono">
+                        {flight.vertical_rate !== null ? (
+                          <span
+                            className={
+                              flight.vertical_rate > 0
+                                ? 'text-emerald-400'
+                                : flight.vertical_rate < 0
+                                ? 'text-rose-400'
+                                : 'text-gray-300'
+                            }
+                          >
+                            {flight.vertical_rate > 0 ? '+' : ''}
+                            {Math.round(flight.vertical_rate)}
+                          </span>
+                        ) : (
+                          <span className="text-gray-500">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {flight.on_ground ? (
+                          <Badge variant="outline" className="text-amber-400 border-amber-600/30 bg-amber-950/30 text-xs">
+                            Земля
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-emerald-400 border-emerald-600/30 bg-emerald-950/30 text-xs">
+                            В воздухе
+                          </Badge>
+                        )}
+                      </TableCell>
+                    </motion.tr>
+                  ))}
+                </AnimatePresence>
+              </TableBody>
+            </Table>
+            {paginatedFlights.length === 0 && (
+              <div className="text-center text-gray-400 py-8">
+                Рейсы не найдены
+              </div>
+            )}
+          </ScrollArea>
+
+          {/* Pagination */}
+          <div className="px-4 py-2 flex items-center justify-between border-t border-cyan-900/20">
+            <div className="text-xs text-gray-500">
+              {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, filteredFlights.length)} из {filteredFlights.length}
             </div>
-          )}
-        </ScrollArea>
-        <div className="px-4 py-2 text-xs text-gray-500 border-t border-cyan-900/20">
-          Показано {filteredFlights.length} из {flights.length} рейсов
-        </div>
-      </CardContent>
-    </Card>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setPage(Math.max(0, page - 1))}
+                disabled={page === 0}
+                className="text-gray-400 hover:text-white h-7 w-7 p-0"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              {totalPages > 1 && (
+                <Select value={String(page)} onValueChange={v => setPage(Number(v))}>
+                  <SelectTrigger className="h-7 w-16 bg-transparent border-cyan-900/30 text-xs text-gray-300">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-[#0d1f3c] border-cyan-900/50 max-h-48">
+                    {Array.from({ length: Math.min(totalPages, 50) }, (_, i) => (
+                      <SelectItem key={i} value={String(i)} className="text-gray-300 text-xs">
+                        {i + 1}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
+                disabled={page >= totalPages - 1}
+                className="text-gray-400 hover:text-white h-7 w-7 p-0"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </motion.div>
   );
 }
