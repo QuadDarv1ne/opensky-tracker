@@ -174,14 +174,14 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
       const p1 = projectPoint(lon, LAT_MAX);
       const p2 = projectPoint(lon, LAT_MIN);
       lines.push(
-        <line key={`lon-${lon}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#1a3352" strokeWidth="0.3" />
+        <line key={`lon-${lon}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="var(--tracker-grid)" strokeWidth="0.3" />
       );
     }
     for (let lat = -60; lat <= 80; lat += 20) {
       const p1 = projectPoint(LON_MIN, lat);
       const p2 = projectPoint(LON_MAX, lat);
       lines.push(
-        <line key={`lat-${lat}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#1a3352" strokeWidth="0.3" />
+        <line key={`lat-${lat}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="var(--tracker-grid)" strokeWidth="0.3" />
       );
     }
     return lines;
@@ -195,8 +195,8 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
     const pm2 = projectPoint(0, LAT_MIN);
     return (
       <>
-        <line x1={eq.x} y1={eq.y} x2={eq2.x} y2={eq2.y} stroke="#1e4060" strokeWidth="0.5" strokeDasharray="4 2" />
-        <line x1={pm.x} y1={pm.y} x2={pm2.x} y2={pm2.y} stroke="#1e4060" strokeWidth="0.5" strokeDasharray="4 2" />
+        <line x1={eq.x} y1={eq.y} x2={eq2.x} y2={eq2.y} stroke="var(--tracker-land-stroke)" strokeWidth="0.5" strokeDasharray="4 2" />
+        <line x1={pm.x} y1={pm.y} x2={pm2.x} y2={pm2.y} stroke="var(--tracker-land-stroke)" strokeWidth="0.5" strokeDasharray="4 2" />
       </>
     );
   }, []);
@@ -262,7 +262,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
             ref={svgRef}
             viewBox={viewBox}
             className="w-full cursor-grab active:cursor-grabbing"
-            style={{ height: isFullscreen ? 'calc(100vh - 60px)' : '500px', background: '#060e1e' }}
+            style={{ height: isFullscreen ? 'calc(100vh - 60px)' : '500px', background: 'var(--tracker-ocean)' }}
             onWheel={handleWheel}
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
@@ -294,7 +294,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
                 <stop offset="100%" stopColor="#142842" />
               </linearGradient>
             </defs>
-            <rect x="0" y="0" width={MAP_WIDTH} height={MAP_HEIGHT} fill="url(#oceanGlow)" />
+            <rect x="0" y="0" width={MAP_WIDTH} height={MAP_HEIGHT} fill="var(--tracker-ocean)" />
 
             {/* Grid lines */}
             {gridLines}
@@ -305,8 +305,8 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
               <path
                 key={`continent-${i}`}
                 d={path}
-                fill="url(#continentFill)"
-                stroke="#1e5a8a"
+                fill="var(--tracker-land)"
+                stroke="var(--tracker-land-stroke)"
                 strokeWidth="0.5"
                 opacity="0.85"
               />
@@ -320,7 +320,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
                   key={label.name}
                   x={pos.x}
                   y={pos.y}
-                  fill="#1a3352"
+                  fill="var(--tracker-grid)"
                   fontSize="6"
                   fontFamily="sans-serif"
                   textAnchor="middle"
@@ -462,7 +462,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="absolute bottom-14 right-3 bg-[#060e1e]/95 backdrop-blur-md border border-cyan-500/30 rounded-lg p-3 text-xs min-w-[200px] shadow-lg shadow-cyan-950/50"
+                className="absolute bottom-14 right-3 bg-tracker-bg/95 backdrop-blur-md border border-tracker-accent/30 rounded-lg p-3 text-xs min-w-[200px] shadow-lg shadow-cyan-950/50"
               >
                 <div className="text-cyan-300 font-semibold mb-1.5 flex items-center gap-1.5">
                   <Plane className="h-3.5 w-3.5" />
@@ -500,7 +500,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
           </AnimatePresence>
 
           {/* Legend */}
-          <div className="absolute bottom-3 left-3 bg-[#060e1e]/90 backdrop-blur-sm border border-cyan-500/20 rounded-lg p-3 text-xs">
+          <div className="absolute bottom-3 left-3 bg-tracker-bg/90 backdrop-blur-sm border border-tracker-accent/20 rounded-lg p-3 text-xs">
             <div className="text-cyan-300 font-semibold mb-2">Высота (м)</div>
             <div className="flex flex-col gap-1">
               {[
@@ -519,7 +519,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
           </div>
 
           {/* Zoom indicator */}
-          <div className="absolute top-3 right-3 bg-[#060e1e]/90 backdrop-blur-sm border border-cyan-500/20 rounded-lg px-2 py-1 text-xs text-cyan-300 font-mono">
+          <div className="absolute top-3 right-3 bg-tracker-bg/90 backdrop-blur-sm border border-tracker-accent/20 rounded-lg px-2 py-1 text-xs text-cyan-300 font-mono">
             ×{zoom.toFixed(1)}
           </div>
         </div>
@@ -538,7 +538,7 @@ export default function FlightMap({ flights, regionBounds, regionId, onFlightCli
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.1 }}
       >
-        <Card className={`overflow-hidden border-0 bg-[#0a1628] ${isFullscreen ? 'fixed inset-0 z-50 rounded-none' : ''}`}>
+        <Card className={`overflow-hidden border-0 bg-tracker-surface ${isFullscreen ? 'fixed inset-0 z-50 rounded-none' : ''}`}>
           {/* Using regionId as key resets the MapInner state when region changes */}
           <MapInner
             key={regionId ?? 'default'}

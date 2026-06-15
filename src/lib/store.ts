@@ -27,6 +27,10 @@ interface TrackerState {
   showAirports: boolean;
   toggleAirports: () => void;
 
+  // Sound settings
+  soundEnabled: boolean;
+  toggleSound: () => void;
+
   // Stats history (last 20 data points)
   statsHistory: {
     timestamp: number;
@@ -79,6 +83,10 @@ export const useTrackerStore = create<TrackerState>()(
       showAirports: true,
       toggleAirports: () => set((state) => ({ showAirports: !state.showAirports })),
 
+      // Sound settings
+      soundEnabled: false,
+      toggleSound: () => set((state) => ({ soundEnabled: !state.soundEnabled })),
+
       // Stats history
       statsHistory: [],
       addStatsPoint: (point) =>
@@ -107,6 +115,7 @@ export const useTrackerStore = create<TrackerState>()(
         watchlist: state.watchlist,
         activeFilters: state.activeFilters,
         showAirports: state.showAirports,
+        soundEnabled: state.soundEnabled,
       }),
     }
   )

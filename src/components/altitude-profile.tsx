@@ -74,7 +74,7 @@ export default function AltitudeProfile({ flight }: AltitudeProfileProps) {
   const isDescending = (flight.vertical_rate ?? 0) < -0.5;
 
   return (
-    <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30">
+    <Card className="bg-tracker-card/80 backdrop-blur-sm border-tracker-border/30">
       <CardHeader className="pb-2">
         <CardTitle className="text-white text-sm flex items-center gap-2">
           <Mountain className="h-4 w-4 text-rose-400" />
@@ -109,8 +109,8 @@ export default function AltitudeProfile({ flight }: AltitudeProfileProps) {
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: '#0a1628',
-                border: '1px solid #164e63',
+                backgroundColor: 'var(--tracker-surface)',
+                border: '1px solid var(--tracker-border)',
                 borderRadius: '8px',
                 color: '#e2e8f0',
                 fontSize: '11px',

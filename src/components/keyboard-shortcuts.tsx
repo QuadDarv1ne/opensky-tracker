@@ -48,7 +48,7 @@ export default function KeyboardShortcuts() {
           onClick={() => setIsOpen(false)}
         >
           <motion.div
-            className="bg-[#0d1f3c] border border-cyan-900/50 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl"
+            className="bg-tracker-card border border-tracker-border/50 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl"
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.9, opacity: 0 }}
@@ -85,7 +85,7 @@ export default function KeyboardShortcuts() {
               ))}
             </div>
 
-            <div className="mt-4 pt-3 border-t border-cyan-900/30 text-center">
+            <div className="mt-4 pt-3 border-t border-tracker-border/30 text-center">
               <button
                 onClick={() => setIsOpen(false)}
                 className="text-xs text-gray-400 hover:text-cyan-300 transition-colors"

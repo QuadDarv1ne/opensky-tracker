@@ -86,7 +86,7 @@ export default function RegionSelector({ selectedRegion, onRegionChange }: Regio
           className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 flex items-center gap-1 ${
             selectedRegion === region.id
               ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-600/30'
-              : 'bg-cyan-950/40 text-gray-400 hover:text-cyan-300 hover:bg-cyan-900/40 border border-cyan-900/30'
+              : 'bg-cyan-950/40 text-gray-400 hover:text-cyan-300 hover:bg-cyan-900/40 border border-tracker-border/30'
           }`}
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}

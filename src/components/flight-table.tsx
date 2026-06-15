@@ -159,7 +159,7 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
 
   if (isLoading) {
     return (
-      <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30">
+      <Card className="bg-tracker-card/80 backdrop-blur-sm border-tracker-border/30">
         <CardContent className="p-8 text-center text-gray-400">
           <div className="animate-pulse flex flex-col items-center gap-3">
             <Plane className="h-8 w-8 text-cyan-400 animate-bounce" />
@@ -176,7 +176,7 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay: 0.2 }}
     >
-      <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30">
+      <Card className="bg-tracker-card/80 backdrop-blur-sm border-tracker-border/30">
         <CardHeader className="pb-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <CardTitle className="text-white text-lg flex items-center gap-2">
@@ -193,7 +193,7 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
                   placeholder="Поиск по позывному, стране..."
                   value={search}
                   onChange={e => { setSearch(e.target.value); setPage(0); }}
-                  className="pl-8 bg-[#0a1628] border-cyan-900/50 text-white placeholder:text-gray-500 h-9 w-full sm:w-64"
+                  className="pl-8 bg-tracker-surface border-tracker-border/50 text-white placeholder:text-gray-500 h-9 w-full sm:w-64"
                 />
               </div>
               <Button
@@ -203,7 +203,7 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
                 className={
                   showAirborneOnly
                     ? 'bg-cyan-600 hover:bg-cyan-700 text-white'
-                    : 'border-cyan-900/50 text-gray-400 hover:text-white'
+                    : 'border-tracker-border/50 text-tracker-muted hover:text-tracker-text'
                 }
               >
                 {showAirborneOnly ? 'В воздухе' : 'Все рейсы'}
@@ -212,7 +212,7 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
                 variant="outline"
                 size="sm"
                 onClick={exportCSV}
-                className="border-cyan-900/50 text-cyan-300 hover:text-white hover:bg-cyan-900/50"
+                className="border-tracker-border/50 text-tracker-accent hover:text-tracker-text hover:bg-tracker-accent/10"
                 title="Экспорт в CSV"
               >
                 <Download className="h-4 w-4 sm:mr-1" />
@@ -225,7 +225,7 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
           <ScrollArea className="h-[400px]">
             <Table>
               <TableHeader>
-                <TableRow className="border-cyan-900/30 hover:bg-transparent">
+                <TableRow className="border-tracker-border/30 hover:bg-transparent">
                   <TableHead className="w-8 text-cyan-300 font-semibold">
                     <Star className="h-3.5 w-3.5" />
                   </TableHead>
@@ -266,7 +266,7 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: 10 }}
                       transition={{ duration: 0.2 }}
-                      className="border-cyan-900/20 hover:bg-cyan-950/30 cursor-pointer"
+                      className="border-tracker-border/20 hover:bg-cyan-950/30 cursor-pointer"
                       onClick={() => onFlightClick?.(flight)}
                     >
                       <TableCell className="w-8">
@@ -344,7 +344,7 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
           </ScrollArea>
 
           {/* Pagination */}
-          <div className="px-4 py-2 flex items-center justify-between border-t border-cyan-900/20">
+          <div className="px-4 py-2 flex items-center justify-between border-t border-tracker-border/20">
             <div className="text-xs text-gray-500">
               {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, filteredFlights.length)} из {filteredFlights.length}
             </div>
@@ -360,10 +360,10 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
               </Button>
               {totalPages > 1 && (
                 <Select value={String(page)} onValueChange={v => setPage(Number(v))}>
-                  <SelectTrigger className="h-7 w-16 bg-transparent border-cyan-900/30 text-xs text-gray-300">
+                  <SelectTrigger className="h-7 w-16 bg-transparent border-tracker-border/30 text-xs text-gray-300">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="bg-[#0d1f3c] border-cyan-900/50 max-h-48">
+                  <SelectContent className="bg-tracker-card border-tracker-border/50 max-h-48">
                     {Array.from({ length: Math.min(totalPages, 50) }, (_, i) => (
                       <SelectItem key={i} value={String(i)} className="text-gray-300 text-xs">
                         {i + 1}

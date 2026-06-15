@@ -104,7 +104,7 @@ export default function AdvancedFilters({ countries, onFilterChange, totalFlight
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
     >
-      <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30">
+      <Card className="bg-tracker-card/80 backdrop-blur-sm border-tracker-border/30">
         <CardHeader className="py-2 px-4">
           <div className="flex items-center justify-between">
             <button
@@ -195,10 +195,10 @@ export default function AdvancedFilters({ countries, onFilterChange, totalFlight
                       value={filters.country}
                       onValueChange={val => updateFilter('country', val)}
                     >
-                      <SelectTrigger className="h-8 text-xs bg-[#0a1628] border-cyan-900/50 text-white">
+                      <SelectTrigger className="h-8 text-xs bg-tracker-surface border-tracker-border/50 text-white">
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent className="bg-[#0d1f3c] border-cyan-900/50 max-h-48">
+                      <SelectContent className="bg-tracker-card border-tracker-border/50 max-h-48">
                         <SelectItem value="all" className="text-gray-300 text-xs">Все страны</SelectItem>
                         {countries.filter(c => c.trim() !== '').map(c => (
                           <SelectItem key={c} value={c} className="text-gray-300 text-xs">{c}</SelectItem>

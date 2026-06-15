@@ -41,7 +41,7 @@ export default function Watchlist({ flights, watchlist, onToggleWatchlist, onFli
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay: 0.3 }}
     >
-      <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30 dark:bg-[#0d1f3c]/80">
+      <Card className="bg-tracker-card/80 backdrop-blur-sm border-tracker-border/30 dark:bg-tracker-card/80">
         <CardHeader className="pb-2">
           <CardTitle className="text-white text-sm flex items-center gap-2">
             <Star className="h-4 w-4 text-amber-400" />

@@ -43,7 +43,7 @@ const ALTITUDE_COLORS = ['#22c55e', '#eab308', '#f97316', '#ef4444', '#a855f7', 
 const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: { value: number; name: string }[]; label?: string }) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-[#060e1e]/95 backdrop-blur-md border border-cyan-500/30 rounded-lg px-3 py-2 text-xs shadow-lg shadow-cyan-950/50">
+    <div className="bg-tracker-bg/95 backdrop-blur-md border border-tracker-accent/30 rounded-lg px-3 py-2 text-xs shadow-lg shadow-cyan-950/50">
       <div className="text-cyan-300 font-semibold mb-1">{label}</div>
       {payload.map((p, i) => (
         <div key={i} className="text-gray-300">
@@ -68,7 +68,7 @@ export default function Charts({
     return (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {[1, 2, 3].map(i => (
-          <Card key={i} className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30">
+          <Card key={i} className="bg-tracker-card/80 backdrop-blur-sm border-tracker-border/30">
             <CardContent className="p-8 text-center text-gray-400">
               <div className="animate-pulse h-40 bg-gray-700/20 rounded" />
             </CardContent>
@@ -98,7 +98,7 @@ export default function Charts({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.15 }}
       >
-        <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30 h-full">
+        <Card className="bg-tracker-card/80 backdrop-blur-sm border-tracker-border/30 h-full">
           <CardHeader className="pb-2">
             <CardTitle className="text-white text-sm flex items-center gap-2">
               <BarChart3 className="h-4 w-4 text-cyan-400" />
@@ -134,7 +134,7 @@ export default function Charts({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.2 }}
       >
-        <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30 h-full">
+        <Card className="bg-tracker-card/80 backdrop-blur-sm border-tracker-border/30 h-full">
           <CardHeader className="pb-2">
             <CardTitle className="text-white text-sm flex items-center gap-2">
               <PieChartIcon className="h-4 w-4 text-cyan-400" />
@@ -204,7 +204,7 @@ export default function Charts({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.25 }}
       >
-        <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30 h-full">
+        <Card className="bg-tracker-card/80 backdrop-blur-sm border-tracker-border/30 h-full">
           <CardHeader className="pb-2">
             <CardTitle className="text-white text-sm flex items-center gap-2">
               <Activity className="h-4 w-4 text-cyan-400" />

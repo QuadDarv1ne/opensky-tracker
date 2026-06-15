@@ -84,7 +84,7 @@ export default function ActivityFeed({ activities, onClear }: ActivityFeedProps)
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay: 0.35 }}
     >
-      <Card className="bg-[#0d1f3c]/80 backdrop-blur-sm border-cyan-900/30">
+      <Card className="bg-tracker-card/80 backdrop-blur-sm border-tracker-border/30">
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <CardTitle className="text-white text-sm flex items-center gap-2">

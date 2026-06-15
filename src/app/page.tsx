@@ -23,9 +23,10 @@ import KeyboardShortcuts from '@/components/keyboard-shortcuts';
 import AdvancedFilters, { DEFAULT_FILTERS, type FilterState } from '@/components/advanced-filters';
 import NetworkStatus from '@/components/network-status';
 import MobileNav from '@/components/mobile-nav';
+import NotificationSettings from '@/components/notification-settings';
 import { useTrackerStore } from '@/lib/store';
 import { calculateStats, type StateVector, type FlightStats } from '@/lib/opensky';
-import { Plane, RefreshCw, Clock, ExternalLink, Keyboard, Zap } from 'lucide-react';
+import { Plane, RefreshCw, Clock, ExternalLink, Keyboard } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 
@@ -85,6 +86,8 @@ export default function Home() {
     activityFeed,
     addActivity,
     clearActivity,
+    soundEnabled,
+    toggleSound,
   } = useTrackerStore();
 
   // Local state
@@ -101,6 +104,33 @@ export default function Home() {
 
   // Track previous flights for activity detection
   const prevFlightsRef = useRef<Map<string, { on_ground: boolean; callsign: string | null; origin_country: string }>>(new Map());
+
+  // Sound effect for notifications
+  const playSound = useCallback((type: 'takeoff' | 'landing' | 'new') => {
+    if (!soundEnabled) return;
+    try {
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      gain.gain.value = 0.08;
+      if (type === 'takeoff') {
+        osc.frequency.value = 800;
+        osc.frequency.linearRampToValueAtTime(1200, ctx.currentTime + 0.15);
+      } else if (type === 'landing') {
+        osc.frequency.value = 1000;
+        osc.frequency.linearRampToValueAtTime(600, ctx.currentTime + 0.15);
+      } else {
+        osc.frequency.value = 600;
+      }
+      osc.type = 'sine';
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.15);
+    } catch {
+      // Audio not available
+    }
+  }, [soundEnabled]);
 
   const fetchData = useCallback(async () => {
     setIsRefreshing(true);
@@ -147,7 +177,6 @@ export default function Home() {
 
           const prev = prevFlights.get(f.icao24);
           if (!prev) {
-            // New flight appeared
             newFlightCount++;
             if (newFlightCount <= 3) {
               addActivity({
@@ -156,9 +185,9 @@ export default function Home() {
                 icao24: f.icao24,
                 callsign: f.callsign ?? undefined,
               });
+              playSound('new');
             }
           } else {
-            // Check for takeoff/landing
             if (prev.on_ground && !f.on_ground) {
               takeoffCount++;
               addActivity({
@@ -167,6 +196,7 @@ export default function Home() {
                 icao24: f.icao24,
                 callsign: f.callsign ?? undefined,
               });
+              playSound('takeoff');
             } else if (!prev.on_ground && f.on_ground) {
               landingCount++;
               addActivity({
@@ -175,11 +205,11 @@ export default function Home() {
                 icao24: f.icao24,
                 callsign: f.callsign ?? undefined,
               });
+              playSound('landing');
             }
           }
         }
 
-        // Batch summary for many new flights
         if (newFlightCount > 3) {
           addActivity({
             type: 'new_flight',
@@ -196,7 +226,7 @@ export default function Home() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [selectedRegion, setDataSource, addStatsPoint, addActivity]);
+  }, [selectedRegion, setDataSource, addStatsPoint, addActivity, playSound]);
 
   refreshTimerRef.current = fetchData;
 
@@ -274,7 +304,7 @@ export default function Home() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [fetchData, handleRegionChange]);
 
-  const mapFlights = flights.map(f => ({
+  const mapFlights = useMemo(() => flights.map(f => ({
     icao24: f.icao24,
     callsign: f.callsign,
     origin_country: f.origin_country,
@@ -285,7 +315,7 @@ export default function Home() {
     velocity: f.velocity,
     true_track: f.true_track,
     vertical_rate: f.vertical_rate,
-  }));
+  })), [flights]);
 
   // Apply filters
   const filteredFlights = useMemo(() => {
@@ -345,30 +375,30 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen bg-[#060e1e] text-white flex flex-col pb-16 md:pb-0">
+    <div className="min-h-screen bg-tracker-bg text-tracker-text flex flex-col pb-16 md:pb-0">
       {/* Header */}
-      <header className="sticky top-0 z-50 bg-[#0a1628]/95 backdrop-blur-md border-b border-cyan-500/20">
+      <header className="sticky top-0 z-50 bg-tracker-surface/95 backdrop-blur-md border-b border-tracker-border/30">
         <div className="max-w-[1400px] mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <motion.div
-              className="bg-cyan-500/10 p-2 rounded-lg border border-cyan-500/20"
+              className="bg-tracker-accent/10 p-2 rounded-lg border border-tracker-accent/20"
               whileHover={{ scale: 1.05, rotate: 5 }}
               transition={{ type: 'spring', stiffness: 400 }}
             >
-              <Plane className="h-6 w-6 text-cyan-400" />
+              <Plane className="h-6 w-6 text-tracker-accent" />
             </motion.div>
             <div>
-              <h1 className="text-lg font-bold text-white leading-tight flex items-center gap-2">
+              <h1 className="text-lg font-bold text-tracker-text leading-tight flex items-center gap-2">
                 OpenSky Tracker
-                <span className="flex items-center gap-1 text-[10px] text-cyan-400 font-normal bg-cyan-950/50 px-1.5 py-0.5 rounded-full border border-cyan-800/50">
+                <span className="flex items-center gap-1 text-[10px] text-tracker-accent font-normal bg-tracker-accent/10 px-1.5 py-0.5 rounded-full border border-tracker-accent/30">
                   <span className="relative flex h-1.5 w-1.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-cyan-500" />
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-tracker-accent opacity-75" />
+                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-tracker-accent" />
                   </span>
                   LIVE
                 </span>
               </h1>
-              <p className="text-xs text-gray-400 hidden sm:block">
+              <p className="text-xs text-tracker-muted hidden sm:block">
                 Мониторинг воздушного трафика в реальном времени
               </p>
             </div>
@@ -385,7 +415,7 @@ export default function Home() {
             </div>
 
             {lastUpdated && (
-              <div className="hidden sm:flex items-center gap-1.5 text-xs text-gray-400">
+              <div className="hidden sm:flex items-center gap-1.5 text-xs text-tracker-muted">
                 <Clock className="h-3.5 w-3.5" />
                 {lastUpdated.toLocaleTimeString('ru-RU')}
               </div>
@@ -397,6 +427,11 @@ export default function Home() {
               dataSource={dataSource}
             />
 
+            <NotificationSettings
+              soundEnabled={soundEnabled}
+              onToggleSound={toggleSound}
+            />
+
             <ThemeToggle />
 
             <Button
@@ -405,7 +440,7 @@ export default function Home() {
               onClick={() => {
                 window.dispatchEvent(new KeyboardEvent('keydown', { key: '?' }));
               }}
-              className="border-cyan-900/50 text-cyan-300 hover:text-white hover:bg-cyan-900/50"
+              className="border-tracker-border/50 text-tracker-accent hover:text-tracker-text hover:bg-tracker-accent/10"
               title="Горячие клавиши (?)"
             >
               <Keyboard className="h-4 w-4" />
@@ -416,7 +451,7 @@ export default function Home() {
               size="sm"
               onClick={fetchData}
               disabled={isRefreshing}
-              className="border-cyan-900/50 text-cyan-300 hover:text-white hover:bg-cyan-900/50"
+              className="border-tracker-border/50 text-tracker-accent hover:text-tracker-text hover:bg-tracker-accent/10"
             >
               <RefreshCw className={`h-4 w-4 sm:mr-1 ${isRefreshing ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Обновить</span>
@@ -425,7 +460,7 @@ export default function Home() {
               href="https://opensky-network.org/"
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden sm:flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300 transition-colors"
+              className="hidden sm:flex items-center gap-1 text-xs text-tracker-accent hover:text-tracker-accent-dim transition-colors"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               OpenSky
@@ -520,22 +555,22 @@ export default function Home() {
       </main>
 
       {/* Footer */}
-      <footer className="mt-auto border-t border-cyan-500/10 bg-[#0a1628]/80 hidden md:block">
+      <footer className="mt-auto border-t border-tracker-border/20 bg-tracker-surface/80 hidden md:block">
         <div className="max-w-[1400px] mx-auto px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <div className="text-xs text-gray-500">
+          <div className="text-xs text-tracker-muted">
             Данные предоставлены{' '}
             <a
               href="https://opensky-network.org/"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-cyan-500 hover:text-cyan-400 underline"
+              className="text-tracker-accent hover:text-tracker-accent-dim underline"
             >
               OpenSky Network
             </a>
             . Обновление каждые 30 секунд. Регион: {selectedRegion.name}
           </div>
-          <div className="text-xs text-gray-600 flex items-center gap-3">
-            <span>Нажмите <kbd className="px-1 py-0.5 text-[10px] bg-gray-800 rounded border border-gray-700">?</kbd> для горячих клавиш</span>
+          <div className="text-xs text-tracker-muted/60 flex items-center gap-3">
+            <span>Нажмите <kbd className="px-1 py-0.5 text-[10px] bg-tracker-card rounded border border-tracker-border/50">?</kbd> для горячих клавиш</span>
             <span>OpenSky Tracker &copy; {new Date().getFullYear()}</span>
           </div>
         </div>
@@ -543,9 +578,9 @@ export default function Home() {
 
       {/* Flight Detail Dialog */}
       <Dialog open={!!selectedFlight} onOpenChange={() => setSelectedFlight(null)}>
-        <DialogContent className="bg-[#0d1f3c] border-cyan-500/30 text-white max-w-2xl max-h-[90vh] overflow-y-auto" aria-describedby="flight-detail-description">
+        <DialogContent className="bg-tracker-card border-tracker-border/50 text-tracker-text max-w-2xl max-h-[90vh] overflow-y-auto" aria-describedby="flight-detail-description">
           <DialogHeader>
-            <DialogTitle className="text-cyan-300 flex items-center gap-2">
+            <DialogTitle className="text-tracker-accent flex items-center gap-2">
               <p id="flight-detail-description" className="sr-only">Подробная информация о рейсе</p>
               <Plane className="h-5 w-5" />
               {selectedFlight?.callsign ?? selectedFlight?.icao24 ?? 'Рейс'}

@@ -216,7 +216,7 @@ export default function StatsCards({
           transition={{ duration: 0.4, delay: index * 0.06 }}
         >
           <Card
-            className={`${stat.borderColor} bg-[#0d1f3c]/80 backdrop-blur-sm hover:bg-[#0d1f3c] transition-all duration-300 hover:scale-[1.02] hover:shadow-lg hover:shadow-cyan-950/30`}
+            className={`${stat.borderColor} bg-tracker-card/80 backdrop-blur-sm hover:bg-tracker-card transition-all duration-300 hover:scale-[1.02] hover:shadow-lg hover:shadow-cyan-950/30`}
           >
             <CardContent className="p-4">
               <div className="flex items-center justify-between mb-2">

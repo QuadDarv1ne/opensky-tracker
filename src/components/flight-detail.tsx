@@ -274,7 +274,7 @@ export default function FlightDetail({ flight }: FlightDetailProps) {
         </div>
       </div>
 
-      <Separator className="bg-cyan-900/30" />
+      <Separator className="bg-tracker-border/30" />
 
       {/* Gauges */}
       <div className="flex justify-around">
@@ -297,7 +297,7 @@ export default function FlightDetail({ flight }: FlightDetailProps) {
         <CompassIndicator heading={heading} />
       </div>
 
-      <Separator className="bg-cyan-900/30" />
+      <Separator className="bg-tracker-border/30" />
 
       {/* Position & vertical rate */}
       <div className="grid grid-cols-3 gap-3">
@@ -336,7 +336,7 @@ export default function FlightDetail({ flight }: FlightDetailProps) {
         </div>
       </div>
 
-      <Separator className="bg-cyan-900/30" />
+      <Separator className="bg-tracker-border/30" />
 
       {/* Nearby Airports */}
       <NearbyAirports lat={flight.latitude} lon={flight.longitude} />
