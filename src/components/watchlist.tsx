@@ -23,9 +23,13 @@ interface WatchlistProps {
     icao24: string;
     callsign: string | null;
     origin_country: string;
+    longitude: number | null;
+    latitude: number | null;
     baro_altitude: number | null;
     on_ground: boolean;
     velocity: number | null;
+    true_track: number | null;
+    vertical_rate: number | null;
   }[];
   watchlist: string[];
   onToggleWatchlist: (icao24: string) => void;

@@ -59,7 +59,7 @@ function generateDemoData(lamin: string, lamax: string, lomin: string, lomax: st
     'LOT', 'AUA', 'SAS', 'TAP', 'ELY', 'PGT', 'PGL', 'WZZ',
   ];
 
-  const states = [];
+  const states: (string | number | boolean | number[] | null)[][] = [];
   const count = 200 + Math.floor(Math.random() * 150);
 
   for (let i = 0; i < count; i++) {

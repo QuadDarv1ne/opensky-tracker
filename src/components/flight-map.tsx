@@ -20,6 +20,7 @@ interface FlightMapProps {
     on_ground: boolean;
     velocity: number | null;
     true_track: number | null;
+    vertical_rate: number | null;
   }[];
   regionBounds?: { lamin: number; lamax: number; lomin: number; lomax: number };
   regionId?: string;

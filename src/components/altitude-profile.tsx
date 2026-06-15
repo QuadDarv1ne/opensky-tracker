@@ -25,12 +25,12 @@ interface AltitudeProfileProps {
 }
 
 // Generate a simulated altitude profile based on current flight data
-function generateProfile(flight: AltitudeProfileProps['flight']) {
+function generateProfile(flight: AltitudeProfileProps['flight']): { minute: number; altitude: number; forecast: boolean }[] {
   if (flight.baro_altitude === null) return [];
 
   const currentAlt = flight.baro_altitude;
   const vRate = flight.vertical_rate ?? 0;
-  const points = [];
+  const points: { minute: number; altitude: number; forecast: boolean }[] = [];
 
   // Simulate 30 minutes of flight history + 10 minutes forecast
   for (let i = -30; i <= 10; i++) {
@@ -134,13 +134,14 @@ export default function AltitudeProfile({ flight }: AltitudeProfileProps) {
             <Area
               type="monotone"
               dataKey="altitude"
-              data={data.map(d => d.forecast ? { ...d, altitude: d.altitude } : { ...d, altitude: undefined as unknown as number })}
+              data={data.map(d => d.forecast ? { ...d } : { ...d, altitude: undefined as unknown as number })}
               stroke="#fbbf24"
               strokeWidth={1.5}
               strokeDasharray="4 2"
               fill="url(#altGradForecast)"
               animationDuration={600}
               dot={false}
+              connectNulls={false}
             />
           </AreaChart>
         </ResponsiveContainer>
