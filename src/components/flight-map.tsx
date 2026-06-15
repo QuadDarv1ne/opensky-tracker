@@ -5,8 +5,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { Plane, Maximize2, Minimize2, MapPin } from 'lucide-react';
+import { Plane, Maximize2, Minimize2, MapPin, Radio } from 'lucide-react';
 import { AIRPORTS } from '@/lib/airports';
+import { DETAILED_CONTINENTS, OCEAN_LABELS } from '@/lib/continent-data';
 
 interface FlightMapProps {
   flights: {
@@ -23,26 +24,9 @@ interface FlightMapProps {
   regionBounds?: { lamin: number; lamax: number; lomin: number; lomax: number };
   regionId?: string;
   onFlightClick?: (flight: FlightMapProps['flights'][0]) => void;
+  showAirports?: boolean;
+  onToggleAirports?: () => void;
 }
-
-// Simplified world map coordinates (major landmass outlines)
-const CONTINENT_PATHS = [
-  'M480,130 L510,120 L540,115 L560,120 L575,130 L580,150 L575,165 L560,175 L540,180 L520,185 L500,180 L485,170 L475,155 L475,140 Z',
-  'M580,110 L620,95 L670,85 L720,90 L760,100 L790,115 L800,140 L790,160 L760,175 L720,185 L680,190 L640,185 L610,175 L590,160 L580,140 Z',
-  'M490,195 L520,185 L550,190 L570,205 L575,235 L570,270 L555,300 L535,320 L510,325 L490,315 L480,290 L475,260 L478,230 L485,210 Z',
-  'M100,100 L140,85 L180,80 L220,90 L250,110 L260,140 L255,170 L240,195 L220,210 L195,220 L170,225 L145,220 L125,210 L110,195 L100,175 L95,150 L95,125 Z',
-  'M200,240 L220,230 L240,235 L255,255 L260,285 L255,320 L245,355 L230,380 L215,395 L200,390 L190,370 L185,340 L183,310 L185,280 L190,260 Z',
-  'M720,280 L755,270 L785,275 L800,290 L795,310 L780,325 L755,330 L735,320 L720,305 L718,290 Z',
-  'M560,60 L600,50 L660,45 L730,50 L790,60 L830,75 L840,95 L830,110 L800,115 L760,105 L710,95 L660,90 L610,95 L575,105 L560,95 L555,75 Z',
-  'M310,40 L340,35 L365,40 L370,60 L360,75 L340,80 L315,75 L305,60 Z',
-  'M730,225 L750,220 L775,225 L785,235 L775,245 L755,248 L735,242 Z',
-  'M795,135 L805,128 L812,135 L810,150 L800,158 L793,148 Z',
-  'M465,120 L475,115 L478,125 L475,132 L468,130 Z',
-  'M510,170 L518,165 L525,172 L520,185 L512,185 L508,178 Z',
-  'M510,80 L520,70 L535,68 L545,75 L540,90 L525,95 L510,92 Z',
-  'M655,185 L670,175 L685,185 L688,210 L680,240 L668,250 L658,235 L652,210 Z',
-  'M575,180 L595,175 L615,180 L620,200 L610,210 L590,210 L578,200 Z',
-];
 
 const MAP_WIDTH = 900;
 const MAP_HEIGHT = 450;
@@ -69,13 +53,35 @@ function computeDefaultView(regionBounds?: FlightMapProps['regionBounds']): stri
   return `0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`;
 }
 
+// Animated radar sweep component
+function RadarSweep({ center }: { center: { x: number; y: number } }) {
+  return (
+    <g transform={`translate(${center.x}, ${center.y})`}>
+      <circle r="0" fill="none" stroke="#06b6d4" strokeWidth="0.3" opacity="0">
+        <animate attributeName="r" from="0" to="30" dur="3s" repeatCount="indefinite" />
+        <animate attributeName="opacity" from="0.4" to="0" dur="3s" repeatCount="indefinite" />
+      </circle>
+      <circle r="0" fill="none" stroke="#06b6d4" strokeWidth="0.2" opacity="0">
+        <animate attributeName="r" from="0" to="30" dur="3s" begin="1s" repeatCount="indefinite" />
+        <animate attributeName="opacity" from="0.3" to="0" dur="3s" begin="1s" repeatCount="indefinite" />
+      </circle>
+      <circle r="0" fill="none" stroke="#06b6d4" strokeWidth="0.2" opacity="0">
+        <animate attributeName="r" from="0" to="30" dur="3s" begin="2s" repeatCount="indefinite" />
+        <animate attributeName="opacity" from="0.2" to="0" dur="3s" begin="2s" repeatCount="indefinite" />
+      </circle>
+    </g>
+  );
+}
+
 // Inner map component that resets via key when region changes
-function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggleFullscreen }: {
+function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggleFullscreen, showAirports, onToggleAirports }: {
   flights: FlightMapProps['flights'];
   regionBounds?: FlightMapProps['regionBounds'];
   onFlightClick?: FlightMapProps['onFlightClick'];
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  showAirports: boolean;
+  onToggleAirports: () => void;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [viewBox, setViewBox] = useState(() => computeDefaultView(regionBounds));
@@ -84,8 +90,16 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
   const [viewBoxStart, setViewBoxStart] = useState({ x: 0, y: 0, w: 0, h: 0 });
   const [zoom, setZoom] = useState(1);
   const [hoveredFlight, setHoveredFlight] = useState<string | null>(null);
-  const [showAirports, setShowAirports] = useState(true);
   const [hoveredAirport, setHoveredAirport] = useState<string | null>(null);
+  const [radarAngle, setRadarAngle] = useState(0);
+
+  // Animate radar sweep rotation
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setRadarAngle(prev => (prev + 2) % 360);
+    }, 50);
+    return () => clearInterval(interval);
+  }, []);
 
   const positionedFlights = useMemo(() =>
     flights.filter(f => f.longitude !== null && f.latitude !== null && !f.on_ground),
@@ -155,22 +169,36 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
   }
 
   const gridLines = useMemo(() => {
-    const lines = [];
+    const lines: React.ReactNode[] = [];
     for (let lon = -180; lon <= 180; lon += 30) {
       const p1 = projectPoint(lon, LAT_MAX);
       const p2 = projectPoint(lon, LAT_MIN);
       lines.push(
-        <line key={`lon-${lon}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#1e3a5f" strokeWidth="0.3" />
+        <line key={`lon-${lon}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#1a3352" strokeWidth="0.3" />
       );
     }
     for (let lat = -60; lat <= 80; lat += 20) {
       const p1 = projectPoint(LON_MIN, lat);
       const p2 = projectPoint(LON_MAX, lat);
       lines.push(
-        <line key={`lat-${lat}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#1e3a5f" strokeWidth="0.3" />
+        <line key={`lat-${lat}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#1a3352" strokeWidth="0.3" />
       );
     }
     return lines;
+  }, []);
+
+  // Equator and prime meridian - slightly more visible
+  const majorGridLines = useMemo(() => {
+    const eq = projectPoint(LON_MIN, 0);
+    const eq2 = projectPoint(LON_MAX, 0);
+    const pm = projectPoint(0, LAT_MAX);
+    const pm2 = projectPoint(0, LAT_MIN);
+    return (
+      <>
+        <line x1={eq.x} y1={eq.y} x2={eq2.x} y2={eq2.y} stroke="#1e4060" strokeWidth="0.5" strokeDasharray="4 2" />
+        <line x1={pm.x} y1={pm.y} x2={pm2.x} y2={pm2.y} stroke="#1e4060" strokeWidth="0.5" strokeDasharray="4 2" />
+      </>
+    );
   }, []);
 
   const hoveredFlightData = useMemo(() => {
@@ -178,19 +206,33 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
     return positionedFlights.find(f => f.icao24 === hoveredFlight);
   }, [hoveredFlight, positionedFlights]);
 
+  // Compute radar center based on region bounds
+  const radarCenter = useMemo(() => {
+    if (regionBounds) {
+      const centerLon = (regionBounds.lomin + regionBounds.lomax) / 2;
+      const centerLat = (regionBounds.lamin + regionBounds.lamax) / 2;
+      return projectPoint(centerLon, centerLat);
+    }
+    return projectPoint(0, 30);
+  }, [regionBounds]);
+
   return (
     <>
       <CardHeader className="pb-2 flex flex-row items-center justify-between">
         <CardTitle className="text-white text-lg flex items-center gap-2">
           <Plane className="h-5 w-5 text-cyan-400" />
           Карта воздушного трафика
+          <div className="flex items-center gap-1 ml-1">
+            <Radio className="h-3 w-3 text-cyan-500 animate-pulse" />
+            <span className="text-xs text-cyan-500 font-normal">LIVE</span>
+          </div>
         </CardTitle>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="text-cyan-400 border-cyan-800 bg-cyan-950/50">
             {positionedFlights.length} рейсов в воздухе
           </Badge>
           <button
-            onClick={() => setShowAirports(prev => !prev)}
+            onClick={onToggleAirports}
             className={`text-xs px-2 py-1 rounded transition-colors border ${
               showAirports
                 ? 'text-amber-400 bg-amber-950/30 border-amber-800/50'
@@ -220,18 +262,91 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
             ref={svgRef}
             viewBox={viewBox}
             className="w-full cursor-grab active:cursor-grabbing"
-            style={{ height: isFullscreen ? 'calc(100vh - 60px)' : '500px', background: '#0a1628' }}
+            style={{ height: isFullscreen ? 'calc(100vh - 60px)' : '500px', background: '#060e1e' }}
             onWheel={handleWheel}
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
           >
-            <rect x="0" y="0" width={MAP_WIDTH} height={MAP_HEIGHT} fill="#0c1e36" />
+            {/* Deep ocean gradient background */}
+            <defs>
+              <radialGradient id="oceanGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#0a1e38" />
+                <stop offset="100%" stopColor="#060e1e" />
+              </radialGradient>
+              <filter id="glow">
+                <feGaussianBlur stdDeviation="1.5" result="coloredBlur" />
+                <feMerge>
+                  <feMergeNode in="coloredBlur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <filter id="strongGlow">
+                <feGaussianBlur stdDeviation="3" result="coloredBlur" />
+                <feMerge>
+                  <feMergeNode in="coloredBlur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <linearGradient id="continentFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#1a3352" />
+                <stop offset="100%" stopColor="#142842" />
+              </linearGradient>
+            </defs>
+            <rect x="0" y="0" width={MAP_WIDTH} height={MAP_HEIGHT} fill="url(#oceanGlow)" />
+
+            {/* Grid lines */}
             {gridLines}
-            {CONTINENT_PATHS.map((path, i) => (
-              <path key={i} d={path} fill="#162d4a" stroke="#1e4a7a" strokeWidth="0.5" opacity="0.8" />
+            {majorGridLines}
+
+            {/* Continent outlines with improved fill */}
+            {DETAILED_CONTINENTS.map((path, i) => (
+              <path
+                key={`continent-${i}`}
+                d={path}
+                fill="url(#continentFill)"
+                stroke="#1e5a8a"
+                strokeWidth="0.5"
+                opacity="0.85"
+              />
             ))}
+
+            {/* Ocean labels (only visible when zoomed out) */}
+            {zoom < 2 && OCEAN_LABELS.map((label) => {
+              const pos = projectPoint(label.lon, label.lat);
+              return (
+                <text
+                  key={label.name}
+                  x={pos.x}
+                  y={pos.y}
+                  fill="#1a3352"
+                  fontSize="6"
+                  fontFamily="sans-serif"
+                  textAnchor="middle"
+                  fontWeight="300"
+                  letterSpacing="2"
+                >
+                  {label.name}
+                </text>
+              );
+            })}
+
+            {/* Radar sweep */}
+            <RadarSweep center={radarCenter} />
+
+            {/* Rotating radar beam */}
+            <g transform={`translate(${radarCenter.x}, ${radarCenter.y})`}>
+              <line
+                x1="0" y1="0"
+                x2={40 * Math.cos((radarAngle - 90) * Math.PI / 180)}
+                y2={40 * Math.sin((radarAngle - 90) * Math.PI / 180)}
+                stroke="#06b6d4"
+                strokeWidth="0.3"
+                opacity="0.4"
+              />
+            </g>
+
             {/* Airport markers */}
             {showAirports && AIRPORTS.map(([icao, name, lat, lon]) => {
               const pos = projectPoint(lon, lat);
@@ -244,8 +359,13 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
                   onMouseLeave={() => setHoveredAirport(null)}
                   className="cursor-default"
                 >
+                  {/* Airport pulse dot */}
+                  <circle r={isHovered ? 1 : 0.5} fill="#f59e0b" opacity={0.3}>
+                    <animate attributeName="r" from="0.5" to="3" dur="2s" repeatCount="indefinite" />
+                    <animate attributeName="opacity" from="0.4" to="0" dur="2s" repeatCount="indefinite" />
+                  </circle>
                   <circle r={isHovered ? 3 : 2} fill="#f59e0b" stroke="#fbbf24" strokeWidth="0.5" opacity={0.8} />
-                  {zoom >= 2 && (
+                  {zoom >= 1.5 && (
                     <text
                       x={4}
                       y={3}
@@ -259,7 +379,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
                   )}
                   {isHovered && (
                     <>
-                      <rect x="5" y="-12" width="70" height="14" rx="2" fill="#0a1628" stroke="#164e63" strokeWidth="0.5" opacity="0.95" />
+                      <rect x="5" y="-12" width="70" height="14" rx="2" fill="#060e1e" stroke="#164e63" strokeWidth="0.5" opacity="0.95" />
                       <text x="8" y="-2" fill="#fbbf24" fontSize="4" fontFamily="sans-serif" fontWeight="bold">{icao}</text>
                       <text x="22" y="-2" fill="#94a3b8" fontSize="3.5" fontFamily="sans-serif">{name}</text>
                     </>
@@ -267,12 +387,22 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
                 </g>
               );
             })}
+
+            {/* Flight markers */}
             {positionedFlights.map((flight) => {
               if (flight.longitude === null || flight.latitude === null) return null;
               const pos = projectPoint(flight.longitude, flight.latitude);
               const color = getAltitudeColor(flight.baro_altitude);
               const rotation = flight.true_track ?? 0;
               const isHovered = hoveredFlight === flight.icao24;
+
+              // Generate a short trajectory line based on heading
+              const trailLen = 5; // degrees worth of trail
+              const trailRad = ((rotation - 180) * Math.PI) / 180;
+              const distFactor = 0.5 + (flight.velocity ?? 200) / 600; // faster = longer trail
+              const trailEndLon = flight.longitude + Math.sin(trailRad) * trailLen * distFactor;
+              const trailEndLat = flight.latitude + Math.cos(trailRad) * trailLen * distFactor;
+              const trailEnd = projectPoint(trailEndLon, trailEndLat);
 
               return (
                 <g
@@ -283,20 +413,42 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
                   onMouseLeave={() => setHoveredFlight(null)}
                   className="cursor-pointer"
                 >
+                  {/* Trajectory trail line */}
+                  <line
+                    x1="0"
+                    y1="0"
+                    x2={trailEnd.x - pos.x}
+                    y2={trailEnd.y - pos.y}
+                    stroke={color}
+                    strokeWidth={isHovered ? 1.2 : 0.5}
+                    opacity={isHovered ? 0.6 : 0.25}
+                    strokeLinecap="round"
+                  />
+
+                  {/* Plane icon */}
                   <g transform={`rotate(${rotation})`}>
                     <polygon
-                      points={isHovered ? "0,-7 4,4 -4,4" : "0,-4 2,2 -2,2"}
+                      points={isHovered ? "0,-8 5,5 -5,5" : "0,-4 2,2 -2,2"}
                       fill={color}
                       stroke={isHovered ? '#fff' : 'none'}
                       strokeWidth={isHovered ? 1.2 : 0}
                       opacity={0.9}
+                      filter={isHovered ? 'url(#glow)' : undefined}
                     />
                   </g>
+
+                  {/* Hover pulse animation */}
                   {isHovered && (
-                    <circle r="10" fill="none" stroke={color} strokeWidth="0.8" opacity="0.5">
-                      <animate attributeName="r" from="4" to="14" dur="1s" repeatCount="indefinite" />
-                      <animate attributeName="opacity" from="0.6" to="0" dur="1s" repeatCount="indefinite" />
-                    </circle>
+                    <>
+                      <circle r="10" fill="none" stroke={color} strokeWidth="0.8" opacity="0.5">
+                        <animate attributeName="r" from="4" to="14" dur="1s" repeatCount="indefinite" />
+                        <animate attributeName="opacity" from="0.6" to="0" dur="1s" repeatCount="indefinite" />
+                      </circle>
+                      <circle r="10" fill="none" stroke={color} strokeWidth="0.5" opacity="0.3">
+                        <animate attributeName="r" from="4" to="18" dur="1.5s" repeatCount="indefinite" />
+                        <animate attributeName="opacity" from="0.4" to="0" dur="1.5s" repeatCount="indefinite" />
+                      </circle>
+                    </>
                   )}
                 </g>
               );
@@ -310,11 +462,14 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="absolute bottom-14 right-3 bg-[#0a1628]/95 backdrop-blur-md border border-cyan-900/50 rounded-lg p-3 text-xs min-w-[180px]"
+                className="absolute bottom-14 right-3 bg-[#060e1e]/95 backdrop-blur-md border border-cyan-500/30 rounded-lg p-3 text-xs min-w-[200px] shadow-lg shadow-cyan-950/50"
               >
                 <div className="text-cyan-300 font-semibold mb-1.5 flex items-center gap-1.5">
                   <Plane className="h-3.5 w-3.5" />
                   {hoveredFlightData.callsign ?? hoveredFlightData.icao24}
+                  <Badge variant="outline" className="text-[9px] border-cyan-700 text-cyan-400 ml-auto">
+                    {hoveredFlightData.icao24}
+                  </Badge>
                 </div>
                 <div className="space-y-1 text-gray-300">
                   <div className="flex justify-between">
@@ -345,7 +500,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
           </AnimatePresence>
 
           {/* Legend */}
-          <div className="absolute bottom-3 left-3 bg-[#0a1628]/90 backdrop-blur-sm border border-cyan-900/50 rounded-lg p-3 text-xs">
+          <div className="absolute bottom-3 left-3 bg-[#060e1e]/90 backdrop-blur-sm border border-cyan-500/20 rounded-lg p-3 text-xs">
             <div className="text-cyan-300 font-semibold mb-2">Высота (м)</div>
             <div className="flex flex-col gap-1">
               {[
@@ -356,7 +511,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
                 { color: '#a855f7', label: '> 11,000 м' },
               ].map(({ color, label }) => (
                 <div key={label} className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full" style={{ backgroundColor: color }} />
+                  <div className="w-3 h-3 rounded-full" style={{ backgroundColor: color, boxShadow: `0 0 4px ${color}40` }} />
                   <span className="text-gray-300">{label}</span>
                 </div>
               ))}
@@ -364,7 +519,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
           </div>
 
           {/* Zoom indicator */}
-          <div className="absolute top-3 right-3 bg-[#0a1628]/90 backdrop-blur-sm border border-cyan-900/50 rounded-lg px-2 py-1 text-xs text-cyan-300">
+          <div className="absolute top-3 right-3 bg-[#060e1e]/90 backdrop-blur-sm border border-cyan-500/20 rounded-lg px-2 py-1 text-xs text-cyan-300 font-mono">
             ×{zoom.toFixed(1)}
           </div>
         </div>
@@ -373,7 +528,7 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
   );
 }
 
-export default function FlightMap({ flights, regionBounds, regionId, onFlightClick }: FlightMapProps) {
+export default function FlightMap({ flights, regionBounds, regionId, onFlightClick, showAirports = true, onToggleAirports }: FlightMapProps) {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   return (
@@ -392,6 +547,8 @@ export default function FlightMap({ flights, regionBounds, regionId, onFlightCli
             onFlightClick={onFlightClick}
             isFullscreen={isFullscreen}
             onToggleFullscreen={() => setIsFullscreen(prev => !prev)}
+            showAirports={showAirports}
+            onToggleAirports={onToggleAirports ?? (() => {})}
           />
         </Card>
       </motion.div>

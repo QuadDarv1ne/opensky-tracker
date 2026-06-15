@@ -1,9 +1,11 @@
 'use client';
 
+import { useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Plane, ArrowUp, ArrowDown, Minus, Compass, Navigation } from 'lucide-react';
+import { Plane, ArrowUp, ArrowDown, Compass, Navigation, MapPin } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { AIRPORTS } from '@/lib/airports';
 
 interface FlightDetailProps {
   flight: {
@@ -45,6 +47,15 @@ function CircularGauge({
     <div className="flex flex-col items-center gap-1.5">
       <div className="relative">
         <svg width="100" height="100" viewBox="0 0 100 100" className="-rotate-[135deg]">
+          <defs>
+            <filter id={`glow-${label}`}>
+              <feGaussianBlur stdDeviation="2" result="coloredBlur" />
+              <feMerge>
+                <feMergeNode in="coloredBlur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
           <circle
             cx="50"
             cy="50"
@@ -65,6 +76,7 @@ function CircularGauge({
             strokeDasharray={`${arcLength} ${circumference - arcLength}`}
             strokeDashoffset={offset}
             strokeLinecap="round"
+            filter={`url(#glow-${label})`}
             style={{ transition: 'stroke-dashoffset 0.8s ease-out' }}
           />
         </svg>
@@ -86,6 +98,8 @@ function CompassIndicator({ heading }: { heading: number }) {
         <svg width="100" height="100" viewBox="0 0 100 100">
           {/* Outer ring */}
           <circle cx="50" cy="50" r="42" fill="none" stroke="#1e293b" strokeWidth="2" />
+          {/* Inner ring */}
+          <circle cx="50" cy="50" r="30" fill="none" stroke="#1e293b" strokeWidth="0.5" />
           {/* Tick marks */}
           {[0, 45, 90, 135, 180, 225, 270, 315].map(deg => {
             const rad = ((deg - 90) * Math.PI) / 180;
@@ -112,12 +126,21 @@ function CompassIndicator({ heading }: { heading: number }) {
           <text x="12" y="54" textAnchor="middle" fill="#94a3b8" fontSize="9">З</text>
           {/* Plane indicator */}
           <g transform={`translate(50, 50) rotate(${heading})`}>
-            <polygon points="0,-20 4,0 0,-5 -4,0" fill="#06b6d4" opacity="0.9" />
+            <polygon points="0,-22 5,2 0,-6 -5,2" fill="#06b6d4" opacity="0.9" filter="url(#headingGlow)" />
+            <defs>
+              <filter id="headingGlow">
+                <feGaussianBlur stdDeviation="1.5" result="coloredBlur" />
+                <feMerge>
+                  <feMergeNode in="coloredBlur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
             <circle cx="0" cy="0" r="3" fill="#06b6d4" />
           </g>
         </svg>
       </div>
-      <span className="text-xs text-gray-400">Курс</span>
+      <span className="text-xs text-gray-400">Курс {Math.round(heading)}°</span>
     </div>
   );
 }
@@ -175,6 +198,41 @@ function VerticalRateIndicator({ rate }: { rate: number | null }) {
         {isClimbing ? 'Набор' : isDescending ? 'Снижение' : 'Горизонт'}{' '}
         <span className="text-white font-mono">{Math.abs(Math.round(rate))} м/с</span>
       </span>
+    </div>
+  );
+}
+
+function NearbyAirports({ lat, lon }: { lat: number | null; lon: number | null }) {
+  const nearby = useMemo(() => {
+    if (lat === null || lon === null) return [];
+    return AIRPORTS
+      .map(([icao, name, aLat, aLon]) => {
+        const dLat = aLat - lat;
+        const dLon = aLon - lon;
+        const dist = Math.sqrt(dLat * dLat + dLon * dLon) * 111; // rough km
+        return { icao, name, dist: Math.round(dist) };
+      })
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 5);
+  }, [lat, lon]);
+
+  if (nearby.length === 0) return null;
+
+  return (
+    <div>
+      <div className="text-xs text-gray-400 flex items-center gap-1.5 mb-2">
+        <MapPin className="h-3.5 w-3.5 text-amber-400" />
+        Ближайшие аэропорты
+      </div>
+      <div className="space-y-1">
+        {nearby.map(ap => (
+          <div key={ap.icao} className="flex items-center gap-2 text-xs">
+            <span className="text-amber-400 font-mono w-12">{ap.icao}</span>
+            <span className="text-gray-300 flex-1">{ap.name}</span>
+            <span className="text-gray-500 font-mono">{ap.dist} км</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -277,6 +335,11 @@ export default function FlightDetail({ flight }: FlightDetailProps) {
           </div>
         </div>
       </div>
+
+      <Separator className="bg-cyan-900/30" />
+
+      {/* Nearby Airports */}
+      <NearbyAirports lat={flight.latitude} lon={flight.longitude} />
     </div>
   );
 }

@@ -15,8 +15,13 @@ import {
   Cell,
   AreaChart,
   Area,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
 } from 'recharts';
-import { BarChart3, PieChartIcon, Activity } from 'lucide-react';
+import { BarChart3, PieChartIcon, Activity, Compass } from 'lucide-react';
 
 interface ChartsProps {
   topCountries: { country: string; count: number }[];
@@ -25,6 +30,7 @@ interface ChartsProps {
   airborne: number;
   onGround: number;
   isLoading: boolean;
+  headingDistribution?: { direction: string; count: number }[];
 }
 
 const COUNTRY_COLORS = [
@@ -33,7 +39,21 @@ const COUNTRY_COLORS = [
 ];
 
 const ALTITUDE_COLORS = ['#22c55e', '#eab308', '#f97316', '#ef4444', '#a855f7', '#7c3aed'];
-const VELOCITY_COLORS = ['#06b6d4', '#0891b2', '#0e7490', '#155e75', '#164e63'];
+
+const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: { value: number; name: string }[]; label?: string }) => {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="bg-[#060e1e]/95 backdrop-blur-md border border-cyan-500/30 rounded-lg px-3 py-2 text-xs shadow-lg shadow-cyan-950/50">
+      <div className="text-cyan-300 font-semibold mb-1">{label}</div>
+      {payload.map((p, i) => (
+        <div key={i} className="text-gray-300">
+          <span className="text-gray-500">{p.name}:</span>{' '}
+          <span className="font-mono text-white">{p.value.toLocaleString()}</span>
+        </div>
+      ))}
+    </div>
+  );
+};
 
 export default function Charts({
   topCountries,
@@ -42,6 +62,7 @@ export default function Charts({
   airborne,
   onGround,
   isLoading,
+  headingDistribution,
 }: ChartsProps) {
   if (isLoading) {
     return (
@@ -64,8 +85,7 @@ export default function Charts({
 
   const totalAircraft = airborne + onGround;
 
-  // Build velocity area data with cumulative values for smoother look
-  const velocityAreaData = velocityDistribution.map((d, i) => ({
+  const velocityAreaData = velocityDistribution.map((d) => ({
     ...d,
     label: `${d.range} м/с`,
   }));
@@ -88,7 +108,7 @@ export default function Charts({
           <CardContent>
             <ResponsiveContainer width="100%" height={250}>
               <BarChart data={topCountries} layout="vertical" margin={{ left: 5, right: 10 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e3a5f" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#1a3352" />
                 <XAxis type="number" tick={{ fill: '#94a3b8', fontSize: 10 }} />
                 <YAxis
                   dataKey="country"
@@ -96,16 +116,8 @@ export default function Charts({
                   tick={{ fill: '#94a3b8', fontSize: 10 }}
                   width={85}
                 />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0a1628',
-                    border: '1px solid #164e63',
-                    borderRadius: '8px',
-                    color: '#e2e8f0',
-                    fontSize: '12px',
-                  }}
-                />
-                <Bar dataKey="count" radius={[0, 4, 4, 0]} animationDuration={800}>
+                <Tooltip content={<CustomTooltip />} />
+                <Bar dataKey="count" name="Количество" radius={[0, 4, 4, 0]} animationDuration={800}>
                   {topCountries.map((_, index) => (
                     <Cell key={`cell-${index}`} fill={COUNTRY_COLORS[index % COUNTRY_COLORS.length]} />
                   ))}
@@ -169,19 +181,11 @@ export default function Charts({
               <div className="flex-1 min-w-0">
                 <ResponsiveContainer width="100%" height={250}>
                   <BarChart data={altitudeDistribution} margin={{ left: 0, right: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1e3a5f" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1a3352" />
                     <XAxis dataKey="range" tick={{ fill: '#94a3b8', fontSize: 9 }} />
                     <YAxis tick={{ fill: '#94a3b8', fontSize: 9 }} width={35} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0a1628',
-                        border: '1px solid #164e63',
-                        borderRadius: '8px',
-                        color: '#e2e8f0',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="count" radius={[4, 4, 0, 0]} animationDuration={800}>
+                    <Tooltip content={<CustomTooltip />} />
+                    <Bar dataKey="count" name="Рейсы" radius={[4, 4, 0, 0]} animationDuration={800}>
                       {altitudeDistribution.map((_, index) => (
                         <Cell key={`alt-${index}`} fill={ALTITUDE_COLORS[index % ALTITUDE_COLORS.length]} />
                       ))}
@@ -194,7 +198,7 @@ export default function Charts({
         </Card>
       </motion.div>
 
-      {/* Velocity Distribution - Area Chart */}
+      {/* Velocity Distribution - Area Chart + Heading Radar */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -204,41 +208,59 @@ export default function Charts({
           <CardHeader className="pb-2">
             <CardTitle className="text-white text-sm flex items-center gap-2">
               <Activity className="h-4 w-4 text-cyan-400" />
-              Распределение скоростей
+              Скорость и курсы
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={250}>
+            {/* Velocity Area */}
+            <ResponsiveContainer width="100%" height={120}>
               <AreaChart data={velocityAreaData} margin={{ left: 0, right: 10 }}>
                 <defs>
-                  <linearGradient id="velocityGradient" x1="0" y1="0" x2="0" y2="1">
+                  <linearGradient id="velocityGradient2" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.4} />
                     <stop offset="95%" stopColor="#06b6d4" stopOpacity={0.05} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e3a5f" />
-                <XAxis dataKey="range" tick={{ fill: '#94a3b8', fontSize: 10 }} />
-                <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0a1628',
-                    border: '1px solid #164e63',
-                    borderRadius: '8px',
-                    color: '#e2e8f0',
-                    fontSize: '12px',
-                  }}
-                  labelFormatter={(label) => `${label} м/с`}
-                />
+                <CartesianGrid strokeDasharray="3 3" stroke="#1a3352" />
+                <XAxis dataKey="range" tick={{ fill: '#94a3b8', fontSize: 9 }} />
+                <YAxis tick={{ fill: '#94a3b8', fontSize: 9 }} width={30} />
+                <Tooltip content={<CustomTooltip />} />
                 <Area
                   type="monotone"
                   dataKey="count"
+                  name="Рейсы"
                   stroke="#06b6d4"
                   strokeWidth={2}
-                  fill="url(#velocityGradient)"
+                  fill="url(#velocityGradient2)"
                   animationDuration={800}
                 />
               </AreaChart>
             </ResponsiveContainer>
+
+            {/* Heading Radar Chart */}
+            {headingDistribution && headingDistribution.length > 0 && (
+              <div className="mt-2">
+                <div className="text-[10px] text-gray-400 flex items-center gap-1 mb-1">
+                  <Compass className="h-3 w-3 text-cyan-400" />
+                  Распределение курсов
+                </div>
+                <ResponsiveContainer width="100%" height={115}>
+                  <RadarChart data={headingDistribution} cx="50%" cy="50%" outerRadius="80%">
+                    <PolarGrid stroke="#1a3352" />
+                    <PolarAngleAxis dataKey="direction" tick={{ fill: '#94a3b8', fontSize: 8 }} />
+                    <PolarRadiusAxis tick={false} axisLine={false} />
+                    <Radar
+                      name="Курсы"
+                      dataKey="count"
+                      stroke="#06b6d4"
+                      fill="#06b6d4"
+                      fillOpacity={0.2}
+                      animationDuration={800}
+                    />
+                  </RadarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </CardContent>
         </Card>
       </motion.div>

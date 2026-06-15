@@ -18,12 +18,14 @@ import RegionSelector, { type Region, REGIONS } from '@/components/region-select
 import RefreshTimer from '@/components/refresh-timer';
 import ThemeToggle from '@/components/theme-toggle';
 import Watchlist from '@/components/watchlist';
+import ActivityFeed from '@/components/activity-feed';
 import KeyboardShortcuts from '@/components/keyboard-shortcuts';
 import AdvancedFilters, { DEFAULT_FILTERS, type FilterState } from '@/components/advanced-filters';
 import NetworkStatus from '@/components/network-status';
 import MobileNav from '@/components/mobile-nav';
+import { useTrackerStore } from '@/lib/store';
 import { calculateStats, type StateVector, type FlightStats } from '@/lib/opensky';
-import { Plane, RefreshCw, Radio, Clock, ExternalLink, Zap, Keyboard } from 'lucide-react';
+import { Plane, RefreshCw, Clock, ExternalLink, Keyboard, Zap } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 
@@ -65,18 +67,40 @@ function parseStateVector(state: unknown[]): StateVector {
 const REFRESH_INTERVAL = 30000;
 
 export default function Home() {
+  // Zustand store
+  const {
+    selectedRegionId,
+    setSelectedRegionId,
+    getSelectedRegion,
+    watchlist,
+    toggleWatchlist,
+    activeFilters,
+    setActiveFilters,
+    dataSource,
+    setDataSource,
+    showAirports,
+    toggleAirports,
+    statsHistory,
+    addStatsPoint,
+    activityFeed,
+    addActivity,
+    clearActivity,
+  } = useTrackerStore();
+
+  // Local state
   const [flights, setFlights] = useState<StateVector[]>([]);
   const [stats, setStats] = useState<FlightStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [selectedFlight, setSelectedFlight] = useState<SelectedFlight | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [selectedRegion, setSelectedRegion] = useState<Region>(REGIONS[0]);
-  const [dataSource, setDataSource] = useState<'live' | 'demo'>('live');
-  const [watchlist, setWatchlist] = useState<string[]>([]);
-  const [activeFilters, setActiveFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [mobileSection, setMobileSection] = useState('map');
-  const refreshTimerRef = useRef<(() => void) | null>(null);
+  const refreshTimerRef = useRef<((() => void) | null)>(null);
+
+  const selectedRegion = getSelectedRegion();
+
+  // Track previous flights for activity detection
+  const prevFlightsRef = useRef<Map<string, { on_ground: boolean; callsign: string | null; origin_country: string }>>(new Map());
 
   const fetchData = useCallback(async () => {
     setIsRefreshing(true);
@@ -88,7 +112,8 @@ export default function Home() {
       if (data.states && Array.isArray(data.states)) {
         const parsed = data.states.map(parseStateVector);
         setFlights(parsed);
-        setStats(calculateStats(parsed));
+        const newStats = calculateStats(parsed);
+        setStats(newStats);
         setLastUpdated(new Date());
 
         if (data._demo) {
@@ -96,6 +121,73 @@ export default function Home() {
         } else {
           setDataSource('live');
         }
+
+        // Record stats history
+        addStatsPoint({
+          totalAircraft: newStats.totalAircraft,
+          airborne: newStats.airborne,
+          avgAltitude: newStats.avgAltitude,
+          avgVelocity: newStats.avgVelocity,
+        });
+
+        // Detect activity (new flights, takeoffs, landings)
+        const prevFlights = prevFlightsRef.current;
+        const newFlightsMap = new Map<string, { on_ground: boolean; callsign: string | null; origin_country: string }>();
+
+        let newFlightCount = 0;
+        let takeoffCount = 0;
+        let landingCount = 0;
+
+        for (const f of parsed) {
+          newFlightsMap.set(f.icao24, {
+            on_ground: f.on_ground,
+            callsign: f.callsign,
+            origin_country: f.origin_country,
+          });
+
+          const prev = prevFlights.get(f.icao24);
+          if (!prev) {
+            // New flight appeared
+            newFlightCount++;
+            if (newFlightCount <= 3) {
+              addActivity({
+                type: 'new_flight',
+                message: `${f.origin_country} — ${f.callsign ?? f.icao24}`,
+                icao24: f.icao24,
+                callsign: f.callsign ?? undefined,
+              });
+            }
+          } else {
+            // Check for takeoff/landing
+            if (prev.on_ground && !f.on_ground) {
+              takeoffCount++;
+              addActivity({
+                type: 'ground_to_air',
+                message: `${f.callsign ?? f.icao24} (${f.origin_country})`,
+                icao24: f.icao24,
+                callsign: f.callsign ?? undefined,
+              });
+            } else if (!prev.on_ground && f.on_ground) {
+              landingCount++;
+              addActivity({
+                type: 'air_to_ground',
+                message: `${f.callsign ?? f.icao24} (${f.origin_country})`,
+                icao24: f.icao24,
+                callsign: f.callsign ?? undefined,
+              });
+            }
+          }
+        }
+
+        // Batch summary for many new flights
+        if (newFlightCount > 3) {
+          addActivity({
+            type: 'new_flight',
+            message: `+${newFlightCount} новых рейсов в регионе`,
+          });
+        }
+
+        prevFlightsRef.current = newFlightsMap;
       }
     } catch (err) {
       console.error('Failed to fetch flight data:', err);
@@ -104,7 +196,7 @@ export default function Home() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [selectedRegion]);
+  }, [selectedRegion, setDataSource, addStatsPoint, addActivity]);
 
   refreshTimerRef.current = fetchData;
 
@@ -130,20 +222,23 @@ export default function Home() {
   }, [dataSource, isLoading]);
 
   const handleRegionChange = useCallback((region: Region) => {
-    setSelectedRegion(region);
+    setSelectedRegionId(region.id);
+    addActivity({
+      type: 'region_change',
+      message: `Регион: ${region.name}`,
+    });
     toast.info(`Регион: ${region.name}`, { duration: 2000 });
-  }, []);
+  }, [setSelectedRegionId, addActivity]);
 
   const handleToggleWatchlist = useCallback((icao24: string) => {
-    setWatchlist(prev => {
-      if (prev.includes(icao24)) {
-        toast.info('Рейс удалён из избранного', { duration: 1500 });
-        return prev.filter(id => id !== icao24);
-      }
+    const isInList = watchlist.includes(icao24);
+    toggleWatchlist(icao24);
+    if (isInList) {
+      toast.info('Рейс удалён из избранного', { duration: 1500 });
+    } else {
       toast.success('Рейс добавлен в избранное', { duration: 1500 });
-      return [...prev, icao24];
-    });
-  }, []);
+    }
+  }, [watchlist, toggleWatchlist]);
 
   const handleMobileNav = useCallback((section: string) => {
     setMobileSection(section);
@@ -216,6 +311,32 @@ export default function Home() {
     return Array.from(set).sort();
   }, [flights]);
 
+  // Compute heading distribution for radar chart
+  const headingDistribution = useMemo(() => {
+    const dirs = [
+      { direction: 'С', min: 337.5, max: 360 },
+      { direction: 'С', min: 0, max: 22.5 },
+      { direction: 'СВ', min: 22.5, max: 67.5 },
+      { direction: 'В', min: 67.5, max: 112.5 },
+      { direction: 'ЮВ', min: 112.5, max: 157.5 },
+      { direction: 'Ю', min: 157.5, max: 202.5 },
+      { direction: 'ЮЗ', min: 202.5, max: 247.5 },
+      { direction: 'З', min: 247.5, max: 292.5 },
+      { direction: 'СЗ', min: 292.5, max: 337.5 },
+    ];
+    const withFlights = mapFlights.filter(f => f.true_track !== null && !f.on_ground);
+    return dirs.map(d => ({
+      direction: d.direction,
+      count: withFlights.filter(f => {
+        const t = f.true_track!;
+        if (d.min > d.max) {
+          return t >= d.min || t < d.max;
+        }
+        return t >= d.min && t < d.max;
+      }).length,
+    }));
+  }, [mapFlights]);
+
   const regionBounds = {
     lamin: Number(selectedRegion.lamin),
     lamax: Number(selectedRegion.lamax),
@@ -226,7 +347,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-[#060e1e] text-white flex flex-col pb-16 md:pb-0">
       {/* Header */}
-      <header className="sticky top-0 z-50 bg-[#0a1628]/95 backdrop-blur-md border-b border-cyan-900/30">
+      <header className="sticky top-0 z-50 bg-[#0a1628]/95 backdrop-blur-md border-b border-cyan-500/20">
         <div className="max-w-[1400px] mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <motion.div
@@ -237,8 +358,15 @@ export default function Home() {
               <Plane className="h-6 w-6 text-cyan-400" />
             </motion.div>
             <div>
-              <h1 className="text-lg font-bold text-white leading-tight">
+              <h1 className="text-lg font-bold text-white leading-tight flex items-center gap-2">
                 OpenSky Tracker
+                <span className="flex items-center gap-1 text-[10px] text-cyan-400 font-normal bg-cyan-950/50 px-1.5 py-0.5 rounded-full border border-cyan-800/50">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-cyan-500" />
+                  </span>
+                  LIVE
+                </span>
               </h1>
               <p className="text-xs text-gray-400 hidden sm:block">
                 Мониторинг воздушного трафика в реальном времени
@@ -308,7 +436,7 @@ export default function Home() {
         {/* Region Selector */}
         <div className="max-w-[1400px] mx-auto px-4 pb-2">
           <RegionSelector
-            selectedRegion={selectedRegion.id}
+            selectedRegion={selectedRegionId}
             onRegionChange={handleRegionChange}
           />
         </div>
@@ -326,6 +454,7 @@ export default function Home() {
             avgAltitude={stats?.avgAltitude ?? 0}
             avgVelocity={stats?.avgVelocity ?? 0}
             isLoading={isLoading}
+            statsHistory={statsHistory}
           />
         </div>
 
@@ -334,8 +463,10 @@ export default function Home() {
           <FlightMap
             flights={filteredFlights}
             regionBounds={regionBounds}
-            regionId={selectedRegion.id}
+            regionId={selectedRegionId}
             onFlightClick={(flight) => setSelectedFlight(flight)}
+            showAirports={showAirports}
+            onToggleAirports={toggleAirports}
           />
         </div>
 
@@ -347,7 +478,7 @@ export default function Home() {
           filteredCount={filteredFlights.length}
         />
 
-        {/* Charts + Watchlist row */}
+        {/* Charts + Watchlist + Activity Feed row */}
         {stats && (
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-4" id="section-watchlist">
             <div className="lg:col-span-3">
@@ -358,14 +489,19 @@ export default function Home() {
                 airborne={stats.airborne}
                 onGround={stats.onGround}
                 isLoading={isLoading}
+                headingDistribution={headingDistribution}
               />
             </div>
-            <div className="lg:col-span-1">
+            <div className="lg:col-span-1 space-y-4">
               <Watchlist
                 flights={filteredFlights}
                 watchlist={watchlist}
                 onToggleWatchlist={handleToggleWatchlist}
                 onFlightClick={(flight) => setSelectedFlight(flight)}
+              />
+              <ActivityFeed
+                activities={activityFeed}
+                onClear={clearActivity}
               />
             </div>
           </div>
@@ -384,7 +520,7 @@ export default function Home() {
       </main>
 
       {/* Footer */}
-      <footer className="mt-auto border-t border-cyan-900/20 bg-[#0a1628]/80 hidden md:block">
+      <footer className="mt-auto border-t border-cyan-500/10 bg-[#0a1628]/80 hidden md:block">
         <div className="max-w-[1400px] mx-auto px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="text-xs text-gray-500">
             Данные предоставлены{' '}
@@ -407,7 +543,7 @@ export default function Home() {
 
       {/* Flight Detail Dialog */}
       <Dialog open={!!selectedFlight} onOpenChange={() => setSelectedFlight(null)}>
-        <DialogContent className="bg-[#0d1f3c] border-cyan-900/50 text-white max-w-2xl max-h-[90vh] overflow-y-auto" aria-describedby="flight-detail-description">
+        <DialogContent className="bg-[#0d1f3c] border-cyan-500/30 text-white max-w-2xl max-h-[90vh] overflow-y-auto" aria-describedby="flight-detail-description">
           <DialogHeader>
             <DialogTitle className="text-cyan-300 flex items-center gap-2">
               <p id="flight-detail-description" className="sr-only">Подробная информация о рейсе</p>
