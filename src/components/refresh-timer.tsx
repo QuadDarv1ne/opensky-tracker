@@ -19,33 +19,76 @@ export default function RefreshTimer({
   const [elapsed, setElapsed] = useState(0);
   const onRefreshRef = useRef(onRefresh);
   const shouldTriggerRef = useRef(false);
+  const resetRequestedRef = useRef(false);
 
+  // Keep latest onRefresh without re-creating the interval
   useEffect(() => {
     onRefreshRef.current = onRefresh;
   }, [onRefresh]);
 
-  // Main timer
+  // When the parent reports a new lastUpdated, request a reset on the next tick.
   useEffect(() => {
-    const timer = setInterval(() => {
-      setElapsed(prev => {
-        const next = prev + 100;
-        if (next >= intervalMs) {
-          shouldTriggerRef.current = true;
-          return 0;
-        }
-        return next;
-      });
-    }, 100);
-    return () => clearInterval(timer);
+    if (lastUpdated) {
+      resetRequestedRef.current = true;
+    }
+  }, [lastUpdated]);
+
+  // Single ticker — uses functional update so we don't depend on `elapsed`.
+  // Pauses while the tab is hidden to avoid needlessly firing onRefresh.
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const start = () => {
+      if (timer !== null) return;
+      timer = setInterval(() => {
+        setElapsed(prev => {
+          if (resetRequestedRef.current) {
+            resetRequestedRef.current = false;
+            return 0;
+          }
+          const next = prev + 100;
+          if (next >= intervalMs) {
+            shouldTriggerRef.current = true;
+            return 0;
+          }
+          return next;
+        });
+      }, 100);
+    };
+
+    const stop = () => {
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        start();
+      }
+    };
+
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [intervalMs]);
 
-  // Trigger refresh in a separate effect to avoid setState-during-render
+  // Separate effect that runs only when shouldTriggerRef flips to true.
+  // Adding a tiny dependency on `elapsed` ensures this effect re-runs
+  // right after the tick that set the flag.
   useEffect(() => {
     if (shouldTriggerRef.current) {
       shouldTriggerRef.current = false;
       onRefreshRef.current();
     }
-  });
+  }, [elapsed]);
 
   const progress = (elapsed / intervalMs) * 100;
   const remainingSeconds = Math.max(0, Math.ceil((intervalMs - elapsed) / 1000));

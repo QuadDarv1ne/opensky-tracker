@@ -94,12 +94,41 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
   const [hoveredAirport, setHoveredAirport] = useState<string | null>(null);
   const [radarAngle, setRadarAngle] = useState(0);
 
-  // Animate radar sweep rotation
+  // Animate radar sweep rotation — use requestAnimationFrame throttled to ~15 FPS,
+  // and pause entirely when the tab is hidden to save CPU/battery.
   useEffect(() => {
-    const interval = setInterval(() => {
-      setRadarAngle(prev => (prev + 2) % 360);
-    }, 50);
-    return () => clearInterval(interval);
+    let rafId: number | null = null;
+    let lastUpdate = 0;
+    const minInterval = 1000 / 15; // ~15 FPS is enough for a smooth sweep
+
+    const tick = (ts: number) => {
+      if (ts - lastUpdate >= minInterval) {
+        lastUpdate = ts;
+        setRadarAngle(prev => (prev + 3) % 360);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      } else if (rafId === null) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(tick);
+    }
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   const positionedFlights = useMemo(() =>

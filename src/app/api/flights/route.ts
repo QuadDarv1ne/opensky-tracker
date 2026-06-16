@@ -1,7 +1,85 @@
 import { NextResponse } from 'next/server';
 
-// OpenSky Network API route - fetches real-time flight data
+// OpenSky Network API route - fetches real-time flight data with caching and timeout
 export const dynamic = 'force-dynamic';
+
+const OPENSKY_TIMEOUT_MS = 5_000; // hard upper bound per OpenSky request
+const CACHE_TTL_MS = 10_000; // serve cached payload for up to 10s
+
+type CachedEntry = {
+  fetchedAt: number;
+  payload: unknown;
+};
+
+let cache: CachedEntry | null = null;
+let inflight: Promise<CachedEntry> | null = null;
+
+async function fetchWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OPENSKY_TIMEOUT_MS);
+  try {
+    // Note: we deliberately do NOT pass `next: { revalidate }` here —
+    // Next.js's own data cache wraps fetch() in a way that can swallow
+    // AbortError and ignore our timeout. We handle caching ourselves
+    // at the route level (see `cache` / `inflight` above).
+    return await fetch(url, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchOpenSky(
+  lamin: string,
+  lamax: string,
+  lomin: string,
+  lomax: string
+): Promise<CachedEntry> {
+  const url = `https://opensky-network.org/api/states/all?lamin=${lamin}&lamax=${lamax}&lomin=${lomin}&lomax=${lomax}`;
+
+  try {
+    const response = await fetchWithTimeout(url);
+    if (response.ok) {
+      const data = await response.json();
+      return { fetchedAt: Date.now(), payload: data };
+    }
+    // 429 / 5xx → fall back to demo data
+  } catch {
+    // network error / abort → fall back to demo data
+  }
+
+  const demo = generateDemoData(lamin, lamax, lomin, lomax);
+  return {
+    fetchedAt: Date.now(),
+    payload: { ...demo, _demo: true },
+  };
+}
+
+async function getOrFetch(
+  lamin: string,
+  lamax: string,
+  lomin: string,
+  lomax: string
+): Promise<CachedEntry> {
+  const now = Date.now();
+  if (cache && now - cache.fetchedAt < CACHE_TTL_MS) {
+    return cache;
+  }
+  if (!inflight) {
+    inflight = fetchOpenSky(lamin, lamax, lomin, lomax)
+      .then((entry) => {
+        cache = entry;
+        return entry;
+      })
+      .finally(() => {
+        inflight = null;
+      });
+  }
+  return inflight;
+}
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -10,29 +88,13 @@ export async function GET(request: Request) {
   const lomin = searchParams.get('lomin') ?? '-15';
   const lomax = searchParams.get('lomax') ?? '45';
 
-  try {
-    const url = `https://opensky-network.org/api/states/all?lamin=${lamin}&lamax=${lamax}&lomin=${lomin}&lomax=${lomax}`;
-    
-    const response = await fetch(url, {
-      headers: {
-        'Accept': 'application/json',
-      },
-      next: { revalidate: 10 },
-    });
+  const entry = await getOrFetch(lamin, lamax, lomin, lomax);
 
-    if (!response.ok) {
-      // If API is rate-limited or down, return demo data
-      const demo = generateDemoData(lamin, lamax, lomin, lomax);
-      return NextResponse.json({ ...demo, _demo: true });
-    }
-
-    const data = await response.json();
-    return NextResponse.json(data);
-  } catch {
-    // Return demo data on error
-    const demo = generateDemoData(lamin, lamax, lomin, lomax);
-    return NextResponse.json({ ...demo, _demo: true });
-  }
+  return NextResponse.json(entry.payload, {
+    headers: {
+      'Cache-Control': 'public, s-maxage=10, stale-while-revalidate=5',
+    },
+  });
 }
 
 function generateDemoData(lamin: string, lamax: string, lomin: string, lomax: string) {

@@ -2,42 +2,52 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Wifi, WifiOff, Signal, Clock } from 'lucide-react';
+import { WifiOff, Signal } from 'lucide-react';
 
 interface NetworkStatusProps {
   isRefreshing: boolean;
   lastUpdated: Date | null;
   dataSource: 'live' | 'demo';
+  /** Optional measured latency in ms for the most recent fetch. */
+  latency?: number | null;
 }
 
-export default function NetworkStatus({ isRefreshing, lastUpdated, dataSource }: NetworkStatusProps) {
-  const [latency, setLatency] = useState<number | null>(null);
-  const lastFetchStart = useRef<number>(Date.now());
+export default function NetworkStatus({
+  isRefreshing,
+  lastUpdated,
+  dataSource,
+  latency,
+}: NetworkStatusProps) {
+  const [fallbackLatency, setFallbackLatency] = useState<number | null>(null);
+  const lastFetchStart = useRef<number | null>(null);
 
   useEffect(() => {
     if (isRefreshing) {
       lastFetchStart.current = Date.now();
-    } else if (lastUpdated) {
+    } else if (lastUpdated && lastFetchStart.current) {
       const elapsed = Date.now() - lastFetchStart.current;
-      if (elapsed > 10 && elapsed < 30000) {
-        setLatency(elapsed);
+      if (elapsed > 10 && elapsed < 30_000) {
+        setFallbackLatency(elapsed);
       }
+      lastFetchStart.current = null;
     }
   }, [isRefreshing, lastUpdated]);
 
-  const latencyColor = latency === null
+  const effectiveLatency = latency ?? fallbackLatency;
+
+  const latencyColor = effectiveLatency === null
     ? 'text-gray-500'
-    : latency < 500
+    : effectiveLatency < 500
     ? 'text-emerald-400'
-    : latency < 2000
+    : effectiveLatency < 2000
     ? 'text-amber-400'
     : 'text-rose-400';
 
-  const signalStrength = latency === null
+  const signalStrength = effectiveLatency === null
     ? 0
-    : latency < 500
+    : effectiveLatency < 500
     ? 3
-    : latency < 1500
+    : effectiveLatency < 1500
     ? 2
     : 1;
 
@@ -67,9 +77,11 @@ export default function NetworkStatus({ isRefreshing, lastUpdated, dataSource }:
           <WifiOff className="h-3.5 w-3.5 text-amber-400" />
         )}
       </div>
-      {latency !== null && dataSource === 'live' && (
+      {effectiveLatency !== null && dataSource === 'live' && (
         <span className={`text-[10px] font-mono ${latencyColor}`}>
-          {latency < 1000 ? `${latency}мс` : `${(latency / 1000).toFixed(1)}с`}
+          {effectiveLatency < 1000
+            ? `${effectiveLatency}мс`
+            : `${(effectiveLatency / 1000).toFixed(1)}с`}
         </span>
       )}
       {dataSource === 'demo' && (

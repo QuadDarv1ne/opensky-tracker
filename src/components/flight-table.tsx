@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, memo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -57,12 +57,105 @@ function SortIcon({ field, currentField, currentDir }: { field: SortField; curre
 
 const PAGE_SIZE = 50;
 
+type FlightRow = FlightTableProps['flights'][0];
+
+const FlightTableRow = memo(function FlightTableRow({
+  flight,
+  isWatched,
+  onFlightClick,
+  onToggleWatchlist,
+}: {
+  flight: FlightRow;
+  isWatched: boolean;
+  onFlightClick: (flight: FlightRow) => void;
+  onToggleWatchlist: (icao24: string) => void;
+}) {
+  return (
+    <motion.tr
+      layout
+      initial={{ opacity: 0, x: -10 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 10 }}
+      transition={{ duration: 0.2 }}
+      className="border-tracker-border/20 hover:bg-cyan-950/30 cursor-pointer"
+      onClick={() => onFlightClick(flight)}
+    >
+      <TableCell className="w-8">
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleWatchlist(flight.icao24);
+          }}
+          className="transition-colors"
+        >
+          <Star
+            className={`h-3.5 w-3.5 ${
+              isWatched
+                ? 'text-amber-400 fill-amber-400'
+                : 'text-gray-600 hover:text-amber-400'
+            }`}
+          />
+        </button>
+      </TableCell>
+      <TableCell className="text-white font-mono text-sm">
+        {flight.callsign ?? flight.icao24}
+      </TableCell>
+      <TableCell className="text-gray-300 text-sm">
+        {flight.origin_country}
+      </TableCell>
+      <TableCell className="text-gray-300 text-sm font-mono">
+        {flight.baro_altitude !== null
+          ? Math.round(flight.baro_altitude).toLocaleString()
+          : '—'}
+      </TableCell>
+      <TableCell className="text-gray-300 text-sm font-mono">
+        {flight.velocity !== null
+          ? Math.round(flight.velocity * 3.6).toLocaleString()
+          : '—'}
+      </TableCell>
+      <TableCell className="text-sm font-mono">
+        {flight.vertical_rate !== null ? (
+          <span
+            className={
+              flight.vertical_rate > 0
+                ? 'text-emerald-400'
+                : flight.vertical_rate < 0
+                ? 'text-rose-400'
+                : 'text-gray-300'
+            }
+          >
+            {flight.vertical_rate > 0 ? '+' : ''}
+            {Math.round(flight.vertical_rate)}
+          </span>
+        ) : (
+          <span className="text-gray-500">—</span>
+        )}
+      </TableCell>
+      <TableCell>
+        {flight.on_ground ? (
+          <Badge variant="outline" className="text-amber-400 border-amber-600/30 bg-amber-950/30 text-xs">
+            Земля
+          </Badge>
+        ) : (
+          <Badge variant="outline" className="text-emerald-400 border-emerald-600/30 bg-emerald-950/30 text-xs">
+            В воздухе
+          </Badge>
+        )}
+      </TableCell>
+    </motion.tr>
+  );
+});
+
 export default function FlightTable({ flights, isLoading, onFlightClick, watchlist = [], onToggleWatchlist }: FlightTableProps) {
   const [search, setSearch] = useState('');
   const [showAirborneOnly, setShowAirborneOnly] = useState(true);
   const [sortField, setSortField] = useState<SortField>('altitude');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [page, setPage] = useState(0);
+
+  // Provide stable noop callbacks so memoized rows don't re-render on every parent render
+  const handleRowClick = useCallback((f: FlightRow) => { onFlightClick?.(f); }, [onFlightClick]);
+  const handleToggle = useCallback((id: string) => { onToggleWatchlist?.(id); }, [onToggleWatchlist]);
 
   const filteredFlights = useMemo(() => {
     let result = flights;
@@ -260,78 +353,13 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
               <TableBody>
                 <AnimatePresence mode="popLayout">
                   {paginatedFlights.map((flight) => (
-                    <motion.tr
+                    <FlightTableRow
                       key={flight.icao24}
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: 10 }}
-                      transition={{ duration: 0.2 }}
-                      className="border-tracker-border/20 hover:bg-cyan-950/30 cursor-pointer"
-                      onClick={() => onFlightClick?.(flight)}
-                    >
-                      <TableCell className="w-8">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleWatchlist?.(flight.icao24);
-                          }}
-                          className="transition-colors"
-                        >
-                          <Star
-                            className={`h-3.5 w-3.5 ${
-                              watchlist.includes(flight.icao24)
-                                ? 'text-amber-400 fill-amber-400'
-                                : 'text-gray-600 hover:text-amber-400'
-                            }`}
-                          />
-                        </button>
-                      </TableCell>
-                      <TableCell className="text-white font-mono text-sm">
-                        {flight.callsign ?? flight.icao24}
-                      </TableCell>
-                      <TableCell className="text-gray-300 text-sm">
-                        {flight.origin_country}
-                      </TableCell>
-                      <TableCell className="text-gray-300 text-sm font-mono">
-                        {flight.baro_altitude !== null
-                          ? Math.round(flight.baro_altitude).toLocaleString()
-                          : '—'}
-                      </TableCell>
-                      <TableCell className="text-gray-300 text-sm font-mono">
-                        {flight.velocity !== null
-                          ? Math.round(flight.velocity * 3.6).toLocaleString()
-                          : '—'}
-                      </TableCell>
-                      <TableCell className="text-sm font-mono">
-                        {flight.vertical_rate !== null ? (
-                          <span
-                            className={
-                              flight.vertical_rate > 0
-                                ? 'text-emerald-400'
-                                : flight.vertical_rate < 0
-                                ? 'text-rose-400'
-                                : 'text-gray-300'
-                            }
-                          >
-                            {flight.vertical_rate > 0 ? '+' : ''}
-                            {Math.round(flight.vertical_rate)}
-                          </span>
-                        ) : (
-                          <span className="text-gray-500">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {flight.on_ground ? (
-                          <Badge variant="outline" className="text-amber-400 border-amber-600/30 bg-amber-950/30 text-xs">
-                            Земля
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-emerald-400 border-emerald-600/30 bg-emerald-950/30 text-xs">
-                            В воздухе
-                          </Badge>
-                        )}
-                      </TableCell>
-                    </motion.tr>
+                      flight={flight}
+                      isWatched={watchlist.includes(flight.icao24)}
+                      onFlightClick={handleRowClick}
+                      onToggleWatchlist={handleToggle}
+                    />
                   ))}
                 </AnimatePresence>
               </TableBody>

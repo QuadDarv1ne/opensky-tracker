@@ -24,6 +24,7 @@ import AdvancedFilters, { DEFAULT_FILTERS, type FilterState } from '@/components
 import NetworkStatus from '@/components/network-status';
 import MobileNav from '@/components/mobile-nav';
 import NotificationSettings from '@/components/notification-settings';
+import ErrorBoundary from '@/components/error-boundary';
 import { useTrackerStore } from '@/lib/store';
 import { calculateStats, type StateVector, type FlightStats } from '@/lib/opensky';
 import { Plane, RefreshCw, Clock, ExternalLink, Keyboard } from 'lucide-react';
@@ -98,6 +99,7 @@ export default function Home() {
   const [selectedFlight, setSelectedFlight] = useState<SelectedFlight | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [mobileSection, setMobileSection] = useState('map');
+  const [fetchLatency, setFetchLatency] = useState<number | null>(null);
   const refreshTimerRef = useRef<((() => void) | null)>(null);
 
   const selectedRegion = getSelectedRegion();
@@ -134,10 +136,12 @@ export default function Home() {
 
   const fetchData = useCallback(async () => {
     setIsRefreshing(true);
+    const startedAt = performance.now();
     try {
       const { lamin, lamax, lomin, lomax } = selectedRegion;
       const res = await fetch(`/api/flights?lamin=${lamin}&lamax=${lamax}&lomin=${lomin}&lomax=${lomax}`);
       const data = await res.json();
+      setFetchLatency(Math.round(performance.now() - startedAt));
 
       if (data.states && Array.isArray(data.states)) {
         const parsed = data.states.map(parseStateVector);
@@ -167,6 +171,8 @@ export default function Home() {
         let newFlightCount = 0;
         let takeoffCount = 0;
         let landingCount = 0;
+        const takeoffEvents: { icao24: string; callsign: string | null; origin_country: string }[] = [];
+        const landingEvents: { icao24: string; callsign: string | null; origin_country: string }[] = [];
 
         for (const f of parsed) {
           newFlightsMap.set(f.icao24, {
@@ -178,43 +184,65 @@ export default function Home() {
           const prev = prevFlights.get(f.icao24);
           if (!prev) {
             newFlightCount++;
-            if (newFlightCount <= 3) {
-              addActivity({
-                type: 'new_flight',
-                message: `${f.origin_country} — ${f.callsign ?? f.icao24}`,
-                icao24: f.icao24,
-                callsign: f.callsign ?? undefined,
-              });
-              playSound('new');
-            }
           } else {
             if (prev.on_ground && !f.on_ground) {
               takeoffCount++;
-              addActivity({
-                type: 'ground_to_air',
-                message: `${f.callsign ?? f.icao24} (${f.origin_country})`,
-                icao24: f.icao24,
-                callsign: f.callsign ?? undefined,
-              });
-              playSound('takeoff');
+              takeoffEvents.push({ icao24: f.icao24, callsign: f.callsign, origin_country: f.origin_country });
             } else if (!prev.on_ground && f.on_ground) {
               landingCount++;
-              addActivity({
-                type: 'air_to_ground',
-                message: `${f.callsign ?? f.icao24} (${f.origin_country})`,
-                icao24: f.icao24,
-                callsign: f.callsign ?? undefined,
-              });
-              playSound('landing');
+              landingEvents.push({ icao24: f.icao24, callsign: f.callsign, origin_country: f.origin_country });
             }
           }
         }
 
-        if (newFlightCount > 3) {
+        // Emit a single batched "new flights" event instead of spamming N entries.
+        // This keeps the feed readable when hundreds of aircraft appear at once
+        // (e.g. region change or first load).
+        if (newFlightCount > 0) {
           addActivity({
             type: 'new_flight',
-            message: `+${newFlightCount} новых рейсов в регионе`,
+            message: newFlightCount === 1
+              ? `Новый рейс в регионе`
+              : `+${newFlightCount} новых рейсов в регионе`,
           });
+          playSound('new');
+        }
+
+        // Takeoffs / landings are individually more interesting — emit up to 3 of each.
+        for (const e of takeoffEvents.slice(0, 3)) {
+          addActivity({
+            type: 'ground_to_air',
+            message: `${e.callsign ?? e.icao24} (${e.origin_country})`,
+            icao24: e.icao24,
+            callsign: e.callsign ?? undefined,
+          });
+        }
+        if (takeoffCount > 3) {
+          addActivity({
+            type: 'ground_to_air',
+            message: `+${takeoffCount - 3} ещё взлётов`,
+          });
+        }
+        if (takeoffCount > 0 && takeoffCount <= 3) {
+          playSound('takeoff');
+        }
+
+        for (const e of landingEvents.slice(0, 3)) {
+          addActivity({
+            type: 'air_to_ground',
+            message: `${e.callsign ?? e.icao24} (${e.origin_country})`,
+            icao24: e.icao24,
+            callsign: e.callsign ?? undefined,
+          });
+        }
+        if (landingCount > 3) {
+          addActivity({
+            type: 'air_to_ground',
+            message: `+${landingCount - 3} ещё посадок`,
+          });
+        }
+        if (landingCount > 0 && landingCount <= 3) {
+          playSound('landing');
         }
 
         prevFlightsRef.current = newFlightsMap;
@@ -222,6 +250,7 @@ export default function Home() {
     } catch (err) {
       console.error('Failed to fetch flight data:', err);
       setDataSource('demo');
+      setFetchLatency(null);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -237,6 +266,21 @@ export default function Home() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Pause periodic auto-refresh while the tab is hidden — saves OpenSky quota
+  // and avoids burning CPU/battery when the user isn't looking.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (!document.hidden) {
+        // When returning to the tab, immediately refresh if data is stale.
+        if (lastUpdated && Date.now() - lastUpdated.getTime() > 60_000) {
+          fetchData();
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [fetchData, lastUpdated]);
 
   // Show toast on data source changes (only on first load)
   const hasShownSourceToast = useRef(false);
@@ -425,6 +469,7 @@ export default function Home() {
               isRefreshing={isRefreshing}
               lastUpdated={lastUpdated}
               dataSource={dataSource}
+              latency={fetchLatency}
             />
 
             <NotificationSettings
@@ -481,28 +526,32 @@ export default function Home() {
       <main className="max-w-[1400px] mx-auto px-4 py-4 space-y-4 flex-1 w-full">
         {/* Stats Cards */}
         <div id="section-stats">
-          <StatsCards
-            totalAircraft={stats?.totalAircraft ?? 0}
-            airborne={stats?.airborne ?? 0}
-            onGround={stats?.onGround ?? 0}
-            countries={stats?.countries ?? 0}
-            avgAltitude={stats?.avgAltitude ?? 0}
-            avgVelocity={stats?.avgVelocity ?? 0}
-            isLoading={isLoading}
-            statsHistory={statsHistory}
-          />
+          <ErrorBoundary label="Статистика">
+            <StatsCards
+              totalAircraft={stats?.totalAircraft ?? 0}
+              airborne={stats?.airborne ?? 0}
+              onGround={stats?.onGround ?? 0}
+              countries={stats?.countries ?? 0}
+              avgAltitude={stats?.avgAltitude ?? 0}
+              avgVelocity={stats?.avgVelocity ?? 0}
+              isLoading={isLoading}
+              statsHistory={statsHistory}
+            />
+          </ErrorBoundary>
         </div>
 
         {/* Flight Map */}
         <div id="section-map">
-          <FlightMap
-            flights={filteredFlights}
-            regionBounds={regionBounds}
-            regionId={selectedRegionId}
-            onFlightClick={(flight) => setSelectedFlight(flight)}
-            showAirports={showAirports}
-            onToggleAirports={toggleAirports}
-          />
+          <ErrorBoundary label="Карта">
+            <FlightMap
+              flights={filteredFlights}
+              regionBounds={regionBounds}
+              regionId={selectedRegionId}
+              onFlightClick={(flight) => setSelectedFlight(flight)}
+              showAirports={showAirports}
+              onToggleAirports={toggleAirports}
+            />
+          </ErrorBoundary>
         </div>
 
         {/* Advanced Filters */}
@@ -517,40 +566,48 @@ export default function Home() {
         {stats && (
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-4" id="section-watchlist">
             <div className="lg:col-span-3">
-              <Charts
-                topCountries={stats.topCountries}
-                altitudeDistribution={stats.altitudeDistribution}
-                velocityDistribution={stats.velocityDistribution}
-                airborne={stats.airborne}
-                onGround={stats.onGround}
-                isLoading={isLoading}
-                headingDistribution={headingDistribution}
-              />
+              <ErrorBoundary label="Графики">
+                <Charts
+                  topCountries={stats.topCountries}
+                  altitudeDistribution={stats.altitudeDistribution}
+                  velocityDistribution={stats.velocityDistribution}
+                  airborne={stats.airborne}
+                  onGround={stats.onGround}
+                  isLoading={isLoading}
+                  headingDistribution={headingDistribution}
+                />
+              </ErrorBoundary>
             </div>
             <div className="lg:col-span-1 space-y-4">
-              <Watchlist
-                flights={filteredFlights}
-                watchlist={watchlist}
-                onToggleWatchlist={handleToggleWatchlist}
-                onFlightClick={(flight) => setSelectedFlight(flight)}
-              />
-              <ActivityFeed
-                activities={activityFeed}
-                onClear={clearActivity}
-              />
+              <ErrorBoundary label="Избранное">
+                <Watchlist
+                  flights={filteredFlights}
+                  watchlist={watchlist}
+                  onToggleWatchlist={handleToggleWatchlist}
+                  onFlightClick={(flight) => setSelectedFlight(flight)}
+                />
+              </ErrorBoundary>
+              <ErrorBoundary label="Лента событий">
+                <ActivityFeed
+                  activities={activityFeed}
+                  onClear={clearActivity}
+                />
+              </ErrorBoundary>
             </div>
           </div>
         )}
 
         {/* Flight Table */}
         <div id="section-table">
-          <FlightTable
-            flights={filteredFlights}
-            isLoading={isLoading}
-            onFlightClick={(flight) => setSelectedFlight(flight)}
-            watchlist={watchlist}
-            onToggleWatchlist={handleToggleWatchlist}
-          />
+          <ErrorBoundary label="Таблица рейсов">
+            <FlightTable
+              flights={filteredFlights}
+              isLoading={isLoading}
+              onFlightClick={(flight) => setSelectedFlight(flight)}
+              watchlist={watchlist}
+              onToggleWatchlist={handleToggleWatchlist}
+            />
+          </ErrorBoundary>
         </div>
       </main>
 
