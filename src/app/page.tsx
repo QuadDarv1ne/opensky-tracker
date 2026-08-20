@@ -66,7 +66,21 @@ function parseStateVector(state: unknown[]): StateVector {
   };
 }
 
-const REFRESH_INTERVAL = 30000;
+// Adaptive refresh intervals — picked based on tab visibility.
+// When the tab is visible, refresh aggressively (every 15s) so the map feels live.
+// When the tab is hidden, the RefreshTimer pauses entirely (see RefreshTimer `paused` prop),
+// and on return we trigger an immediate refresh if data is stale (see visibility effect below).
+const REFRESH_INTERVAL_ACTIVE = 15_000;
+const REFRESH_INTERVAL_IDLE = 60_000; // not currently used by the timer (we pause instead), but kept for clarity
+const STALE_THRESHOLD_MS = 60_000; // refresh immediately if data is older than this when returning to the tab
+
+interface ApiMeta {
+  source: 'live' | 'demo';
+  attempts: number;
+  latencyMs: number;
+  fetchedAt: number;
+  lastError: string | null;
+}
 
 export default function Home() {
   // Zustand store
@@ -100,6 +114,13 @@ export default function Home() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [mobileSection, setMobileSection] = useState('map');
   const [fetchLatency, setFetchLatency] = useState<number | null>(null);
+  const [apiMeta, setApiMeta] = useState<ApiMeta | null>(null);
+  const [isTabVisible, setIsTabVisible] = useState(true);
+  // Health tracking — counts the most recent fetch outcomes.
+  // `recent` is a sliding window of the last 10 results so the success rate
+  // reflects current conditions rather than the whole session.
+  const [recentResults, setRecentResults] = useState<Array<{ ok: boolean; ts: number }>>([]);
+  const [consecutiveFailures, setConsecutiveFailures] = useState(0);
   const refreshTimerRef = useRef<((() => void) | null)>(null);
 
   const selectedRegion = getSelectedRegion();
@@ -143,6 +164,10 @@ export default function Home() {
       const data = await res.json();
       setFetchLatency(Math.round(performance.now() - startedAt));
 
+      // Pull metadata the API route attaches (source, attempts, latency, lastError).
+      const meta: ApiMeta | undefined = data._meta;
+      if (meta) setApiMeta(meta);
+
       if (data.states && Array.isArray(data.states)) {
         const parsed = data.states.map(parseStateVector);
         setFlights(parsed);
@@ -150,10 +175,32 @@ export default function Home() {
         setStats(newStats);
         setLastUpdated(new Date());
 
-        if (data._demo) {
+        if (data._demo || meta?.source === 'demo') {
           setDataSource('demo');
         } else {
           setDataSource('live');
+        }
+
+        // Update rolling health window (last 10 outcomes).
+        const isLive = !data._demo && meta?.source !== 'demo';
+        setRecentResults(prev => [
+          ...prev.slice(-9),
+          { ok: isLive, ts: Date.now() },
+        ]);
+        if (isLive) {
+          setConsecutiveFailures(0);
+        } else {
+          setConsecutiveFailures(prev => prev + 1);
+          // Surface a non-blocking toast on the FIRST fallback so the user
+          // understands why the data looks off — but don't spam every cycle.
+          if (consecutiveFailures === 0) {
+            const reason = meta?.lastError === 'rate_limited'
+              ? 'Превышен лимит запросов OpenSky — используются демо-данные'
+              : meta?.lastError === 'timeout'
+              ? 'OpenSky не отвечает — используются демо-данные'
+              : 'API OpenSky недоступен — используются демо-данные';
+            toast.warning(reason, { duration: 5000 });
+          }
         }
 
         // Record stats history
@@ -251,11 +298,16 @@ export default function Home() {
       console.error('Failed to fetch flight data:', err);
       setDataSource('demo');
       setFetchLatency(null);
+      setRecentResults(prev => [...prev.slice(-9), { ok: false, ts: Date.now() }]);
+      setConsecutiveFailures(prev => prev + 1);
+      if (consecutiveFailures === 0) {
+        toast.error('Не удалось загрузить данные о рейсах', { duration: 4000 });
+      }
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [selectedRegion, setDataSource, addStatsPoint, addActivity, playSound]);
+  }, [selectedRegion, setDataSource, addStatsPoint, addActivity, playSound, consecutiveFailures]);
 
   refreshTimerRef.current = fetchData;
 
@@ -269,11 +321,14 @@ export default function Home() {
 
   // Pause periodic auto-refresh while the tab is hidden — saves OpenSky quota
   // and avoids burning CPU/battery when the user isn't looking.
+  // When the user comes back, immediately refresh if data is stale.
   useEffect(() => {
     const onVisibility = () => {
-      if (!document.hidden) {
-        // When returning to the tab, immediately refresh if data is stale.
-        if (lastUpdated && Date.now() - lastUpdated.getTime() > 60_000) {
+      const visible = !document.hidden;
+      setIsTabVisible(visible);
+      if (visible) {
+        const stale = !lastUpdated || Date.now() - lastUpdated.getTime() > STALE_THRESHOLD_MS;
+        if (stale) {
           fetchData();
         }
       }
@@ -281,6 +336,15 @@ export default function Home() {
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [fetchData, lastUpdated]);
+
+  // Pause the RefreshTimer entirely while a refresh is in flight or the tab is hidden —
+  // otherwise it would keep ticking past 0 and queue redundant fetches.
+  const isTimerPaused = isRefreshing || !isTabVisible;
+
+  // Adaptive interval — currently always the active interval because the timer
+  // is paused when the tab is hidden anyway. Kept as a variable so future
+  // "low-power mode" can lower this without touching the timer component.
+  const effectiveInterval = REFRESH_INTERVAL_ACTIVE;
 
   // Show toast on data source changes (only on first load)
   const hasShownSourceToast = useRef(false);
@@ -451,10 +515,11 @@ export default function Home() {
           <div className="flex items-center gap-2 sm:gap-3">
             <div className="hidden md:flex items-center gap-2">
               <RefreshTimer
-                intervalMs={REFRESH_INTERVAL}
+                intervalMs={effectiveInterval}
                 onRefresh={handleTimerRefresh}
                 lastUpdated={lastUpdated}
                 isRefreshing={isRefreshing}
+                paused={isTimerPaused}
               />
             </div>
 
@@ -470,6 +535,8 @@ export default function Home() {
               lastUpdated={lastUpdated}
               dataSource={dataSource}
               latency={fetchLatency}
+              successRate={recentResults.length > 0 ? recentResults.filter(r => r.ok).length / recentResults.length : null}
+              attempts={apiMeta?.attempts ?? null}
             />
 
             <NotificationSettings
@@ -624,7 +691,7 @@ export default function Home() {
             >
               OpenSky Network
             </a>
-            . Обновление каждые 30 секунд. Регион: {selectedRegion.name}
+            . Обновление каждые {effectiveInterval / 1000} секунд. Регион: {selectedRegion.name}
           </div>
           <div className="text-xs text-tracker-muted/60 flex items-center gap-3">
             <span>Нажмите <kbd className="px-1 py-0.5 text-[10px] bg-tracker-card rounded border border-tracker-border/50">?</kbd> для горячих клавиш</span>

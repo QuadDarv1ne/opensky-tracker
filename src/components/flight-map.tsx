@@ -189,6 +189,145 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
     setIsDragging(false);
   }, []);
 
+  // ---- Touch gesture support (pinch-to-zoom + pan) ----------------------------
+  // Touch handling is implemented separately from mouse handling because
+  // browsers deliver pointer events for touches that we don't want to mix
+  // with mouse events (e.g. scroll-vs-drag ambiguity). We track up to two
+  // active touches; one-touch drag pans, two-touch pinch zooms.
+  const touchStateRef = useRef<{
+    pointers: Map<number, { x: number; y: number }>;
+    initialDistance: number | null;
+    initialZoom: number;
+    initialViewBox: { x: number; y: number; w: number; h: number } | null;
+    initialCenter: { x: number; y: number } | null;
+    panStart: { x: number; y: number; viewBox: { x: number; y: number; w: number; h: number } } | null;
+  }>({
+    pointers: new Map(),
+    initialDistance: null,
+    initialZoom: 1,
+    initialViewBox: null,
+    initialCenter: null,
+    panStart: null,
+  });
+
+  const onTouchStart = useCallback((e: React.TouchEvent) => {
+    if (e.touches.length === 0) return;
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    const state = touchStateRef.current;
+    state.pointers.clear();
+    for (let i = 0; i < e.touches.length; i++) {
+      const t = e.touches[i];
+      state.pointers.set(t.identifier, { x: t.clientX, y: t.clientY });
+    }
+
+    const parts = viewBox.split(' ').map(Number);
+    state.initialViewBox = { x: parts[0], y: parts[1], w: parts[2], h: parts[3] };
+    state.initialZoom = zoom;
+
+    if (e.touches.length === 2) {
+      const [a, b] = Array.from(state.pointers.values());
+      state.initialDistance = Math.hypot(a.x - b.x, a.y - b.y);
+      state.initialCenter = {
+        x: (a.x + b.x) / 2,
+        y: (a.y + b.y) / 2,
+      };
+      state.panStart = null;
+    } else if (e.touches.length === 1) {
+      state.initialDistance = null;
+      state.initialCenter = null;
+      state.panStart = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+        viewBox: state.initialViewBox,
+      };
+    }
+  }, [viewBox, zoom]);
+
+  const onTouchMove = useCallback((e: React.TouchEvent) => {
+    const state = touchStateRef.current;
+    if (state.pointers.size === 0) return;
+
+    // Update tracked pointer positions.
+    for (let i = 0; i < e.touches.length; i++) {
+      const t = e.touches[i];
+      const existing = state.pointers.get(t.identifier);
+      if (existing) {
+        existing.x = t.clientX;
+        existing.y = t.clientY;
+      }
+    }
+
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || !state.initialViewBox) return;
+
+    // Prevent the page from scrolling while the user is manipulating the map.
+    if (e.cancelable) e.preventDefault();
+
+    if (state.pointers.size >= 2 && state.initialDistance && state.initialCenter) {
+      // Pinch-to-zoom.
+      const pts = Array.from(state.pointers.values()).slice(0, 2);
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const ratio = dist / state.initialDistance;
+      const newZoom = Math.max(0.5, Math.min(12, state.initialZoom * ratio));
+      setZoom(newZoom);
+
+      const ivb = state.initialViewBox;
+      const newW = MAP_WIDTH / newZoom;
+      const newH = MAP_HEIGHT / newZoom;
+
+      // Zoom around the pinch center for a natural feel.
+      const cx = ((state.initialCenter.x - rect.left) / rect.width) * MAP_WIDTH;
+      const cy = ((state.initialCenter.y - rect.top) / rect.height) * MAP_HEIGHT;
+
+      // Keep the world point under the pinch center stationary.
+      const origWorldX = ivb.x + (cx / MAP_WIDTH) * ivb.w;
+      const origWorldY = ivb.y + (cy / MAP_HEIGHT) * ivb.h;
+
+      const newX = origWorldX - (cx / MAP_WIDTH) * newW;
+      const newY = origWorldY - (cy / MAP_HEIGHT) * newH;
+      setViewBox(`${newX} ${newY} ${newW} ${newH}`);
+    } else if (state.panStart) {
+      // Single-finger pan.
+      const ivb = state.panStart.viewBox;
+      const scale = ivb.w / rect.width;
+      const dx = (e.touches[0].clientX - state.panStart.x) * scale;
+      const dy = (e.touches[0].clientY - state.panStart.y) * scale;
+      setViewBox(`${ivb.x - dx} ${ivb.y - dy} ${ivb.w} ${ivb.h}`);
+    }
+  }, []);
+
+  const onTouchEnd = useCallback((e: React.TouchEvent) => {
+    const state = touchStateRef.current;
+    // Remove lifted pointers.
+    const stillDown = new Set<number>();
+    for (let i = 0; i < e.touches.length; i++) stillDown.add(e.touches[i].identifier);
+    for (const id of Array.from(state.pointers.keys())) {
+      if (!stillDown.has(id)) state.pointers.delete(id);
+    }
+
+    if (state.pointers.size < 2) {
+      state.initialDistance = null;
+      state.initialCenter = null;
+    }
+    if (state.pointers.size === 0) {
+      state.panStart = null;
+      state.initialViewBox = null;
+    } else if (state.pointers.size === 1 && state.initialViewBox) {
+      // Switch from pinch back to pan — re-anchor pan to the remaining finger.
+      const [pos] = Array.from(state.pointers.values());
+      const parts = viewBox.split(' ').map(Number);
+      state.panStart = {
+        x: pos.x,
+        y: pos.y,
+        viewBox: { x: parts[0], y: parts[1], w: parts[2], h: parts[3] },
+      };
+      state.initialDistance = null;
+      state.initialCenter = null;
+    }
+  }, [viewBox]);
+
   function getAltitudeColor(altitude: number | null): string {
     if (altitude === null) return '#6b7280';
     if (altitude < 2000) return '#22c55e';
@@ -291,13 +430,17 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
           <svg
             ref={svgRef}
             viewBox={viewBox}
-            className="w-full cursor-grab active:cursor-grabbing"
+            className="w-full cursor-grab active:cursor-grabbing touch-none"
             style={{ height: isFullscreen ? 'calc(100vh - 60px)' : '500px', background: 'var(--tracker-ocean)' }}
             onWheel={handleWheel}
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
+            onTouchStart={onTouchStart}
+            onTouchMove={onTouchMove}
+            onTouchEnd={onTouchEnd}
+            onTouchCancel={onTouchEnd}
           >
             {/* Deep ocean gradient background */}
             <defs>

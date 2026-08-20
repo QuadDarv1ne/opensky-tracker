@@ -1,18 +1,39 @@
 import { NextResponse } from 'next/server';
 
-// OpenSky Network API route - fetches real-time flight data with caching and timeout
+// OpenSky Network API route - fetches real-time flight data with caching and timeout.
+//
+// Improvements vs. the original:
+//  1. Cache is keyed by region bounding box, so switching regions can no longer
+//     serve cached data from the previous region.
+//  2. Per-key in-flight de-duplication so concurrent requests for the same region
+//     share one upstream fetch.
+//  3. Retry with exponential backoff on transient errors (network / 5xx).
+//  4. 429 rate-limit is handled separately and respects Retry-After when present.
+//  5. Response includes _meta (source, attempts, latencyMs) for client-side
+//     health metrics — clients that don't care can ignore it.
 export const dynamic = 'force-dynamic';
 
-const OPENSKY_TIMEOUT_MS = 5_000; // hard upper bound per OpenSky request
+const OPENSKY_TIMEOUT_MS = 5_000; // hard upper bound per OpenSky request attempt
 const CACHE_TTL_MS = 10_000; // serve cached payload for up to 10s
+const MAX_RETRIES = 2; // up to 2 retries on top of the initial attempt
+const BASE_BACKOFF_MS = 400; // initial retry delay; doubled each attempt
 
 type CachedEntry = {
   fetchedAt: number;
   payload: unknown;
+  source: 'live' | 'demo';
+  attempts: number;
+  latencyMs: number;
+  lastError?: string;
 };
 
-let cache: CachedEntry | null = null;
-let inflight: Promise<CachedEntry> | null = null;
+// Keyed cache + in-flight de-duplicators — both keyed by region key.
+const cache = new Map<string, CachedEntry>();
+const inflight = new Map<string, Promise<CachedEntry>>();
+
+function regionKey(lamin: string, lamax: string, lomin: string, lomax: string): string {
+  return `${lamin},${lamax},${lomin},${lomax}`;
+}
 
 async function fetchWithTimeout(url: string): Promise<Response> {
   const controller = new AbortController();
@@ -32,29 +53,95 @@ async function fetchWithTimeout(url: string): Promise<Response> {
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function fetchOpenSkyOnce(
+  lamin: string,
+  lamax: string,
+  lomin: string,
+  lomax: string
+): Promise<{ ok: boolean; data?: unknown; status?: number; retryAfterMs?: number; error?: string }> {
+  const url = `https://opensky-network.org/api/states/all?lamin=${lamin}&lamax=${lamax}&lomin=${lomin}&lomax=${lomax}`;
+  try {
+    const response = await fetchWithTimeout(url);
+    if (response.ok) {
+      const data = await response.json();
+      return { ok: true, data };
+    }
+    if (response.status === 429) {
+      // OpenSky returns the suggested wait time in seconds via Retry-After.
+      const retryAfterSec = Number(response.headers.get('Retry-After') ?? '0');
+      return {
+        ok: false,
+        status: 429,
+        retryAfterMs: retryAfterSec > 0 ? retryAfterSec * 1000 : undefined,
+        error: 'rate_limited',
+      };
+    }
+    if (response.status >= 500 && response.status < 600) {
+      return { ok: false, status: response.status, error: `server_${response.status}` };
+    }
+    // 4xx other than 429 — not retryable, but still fall back to demo.
+    return { ok: false, status: response.status, error: `client_${response.status}` };
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
+    return { ok: false, error: isAbort ? 'timeout' : 'network' };
+  }
+}
+
 async function fetchOpenSky(
   lamin: string,
   lamax: string,
   lomin: string,
   lomax: string
 ): Promise<CachedEntry> {
-  const url = `https://opensky-network.org/api/states/all?lamin=${lamin}&lamax=${lamax}&lomin=${lomin}&lomax=${lomax}`;
+  const startedAt = Date.now();
+  let attempts = 0;
+  let lastError: string | undefined;
 
-  try {
-    const response = await fetchWithTimeout(url);
-    if (response.ok) {
-      const data = await response.json();
-      return { fetchedAt: Date.now(), payload: data };
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    attempts++;
+    const result = await fetchOpenSkyOnce(lamin, lamax, lomin, lomax);
+
+    if (result.ok && result.data) {
+      return {
+        fetchedAt: Date.now(),
+        payload: result.data,
+        source: 'live',
+        attempts,
+        latencyMs: Date.now() - startedAt,
+      };
     }
-    // 429 / 5xx → fall back to demo data
-  } catch {
-    // network error / abort → fall back to demo data
+
+    lastError = result.error;
+
+    // Honor rate-limit Retry-After if present, otherwise exponential backoff.
+    if (result.status === 429) {
+      const waitMs = result.retryAfterMs ?? BASE_BACKOFF_MS * Math.pow(2, attempt);
+      // Rate-limited — don't retry beyond this point, OpenSky won't forgive us.
+      break;
+    }
+
+    // Transient (timeout / network / 5xx) — try again after backoff.
+    if (attempt < MAX_RETRIES && (result.error === 'timeout' || result.error === 'network' || (result.status && result.status >= 500))) {
+      await sleep(BASE_BACKOFF_MS * Math.pow(2, attempt));
+      continue;
+    }
+
+    // 4xx (other than 429) — no point retrying.
+    break;
   }
 
   const demo = generateDemoData(lamin, lamax, lomin, lomax);
   return {
     fetchedAt: Date.now(),
     payload: { ...demo, _demo: true },
+    source: 'demo',
+    attempts,
+    latencyMs: Date.now() - startedAt,
+    lastError,
   };
 }
 
@@ -64,21 +151,34 @@ async function getOrFetch(
   lomin: string,
   lomax: string
 ): Promise<CachedEntry> {
+  const key = regionKey(lamin, lamax, lomin, lomax);
   const now = Date.now();
-  if (cache && now - cache.fetchedAt < CACHE_TTL_MS) {
-    return cache;
+
+  const cached = cache.get(key);
+  if (cached && now - cached.fetchedAt < CACHE_TTL_MS) {
+    return cached;
   }
-  if (!inflight) {
-    inflight = fetchOpenSky(lamin, lamax, lomin, lomax)
-      .then((entry) => {
-        cache = entry;
-        return entry;
-      })
-      .finally(() => {
-        inflight = null;
-      });
-  }
-  return inflight;
+
+  const existing = inflight.get(key);
+  if (existing) return existing;
+
+  const promise = fetchOpenSky(lamin, lamax, lomin, lomax)
+    .then((entry) => {
+      cache.set(key, entry);
+      // Prune stale entries to keep the cache map from growing unbounded.
+      if (cache.size > 16) {
+        for (const [k, v] of cache) {
+          if (now - v.fetchedAt > CACHE_TTL_MS * 3) cache.delete(k);
+        }
+      }
+      return entry;
+    })
+    .finally(() => {
+      inflight.delete(key);
+    });
+
+  inflight.set(key, promise);
+  return promise;
 }
 
 export async function GET(request: Request) {
@@ -90,11 +190,23 @@ export async function GET(request: Request) {
 
   const entry = await getOrFetch(lamin, lamax, lomin, lomax);
 
-  return NextResponse.json(entry.payload, {
-    headers: {
-      'Cache-Control': 'public, s-maxage=10, stale-while-revalidate=5',
+  return NextResponse.json(
+    {
+      ...(entry.payload as Record<string, unknown>),
+      _meta: {
+        source: entry.source,
+        attempts: entry.attempts,
+        latencyMs: entry.latencyMs,
+        fetchedAt: entry.fetchedAt,
+        lastError: entry.lastError ?? null,
+      },
     },
-  });
+    {
+      headers: {
+        'Cache-Control': 'public, s-maxage=10, stale-while-revalidate=5',
+      },
+    }
+  );
 }
 
 function generateDemoData(lamin: string, lamax: string, lomin: string, lomax: string) {

@@ -8,13 +8,35 @@ interface RefreshTimerProps {
   onRefresh: () => void;
   lastUpdated: Date | null;
   isRefreshing: boolean;
+  /**
+   * If true, the timer is paused (no countdown, no auto-refresh).
+   * Used by the parent to pause while the tab is hidden, while a refresh
+   * is in flight, etc.
+   */
+  paused?: boolean;
 }
 
+/**
+ * Visual refresh timer with a countdown progress bar.
+ *
+ * Behaviour notes:
+ *  - Uses a single 100ms ticker. Functional state updates avoid re-creating
+ *    the interval when `elapsed` changes.
+ *  - When the parent reports a new `lastUpdated`, the countdown resets to 0
+ *    on the next tick (avoids racing with the in-progress tick).
+ *  - When `paused` is true (e.g. tab hidden), the ticker stops entirely.
+ *    When un-paused, the countdown resumes from where it left off —
+ *    the parent is responsible for triggering an immediate refresh if
+ *    the data is stale.
+ *  - When `intervalMs` changes (adaptive interval), the progress bar
+ *    rescales smoothly without triggering an early refresh.
+ */
 export default function RefreshTimer({
   intervalMs,
   onRefresh,
   lastUpdated,
   isRefreshing,
+  paused = false,
 }: RefreshTimerProps) {
   const [elapsed, setElapsed] = useState(0);
   const onRefreshRef = useRef(onRefresh);
@@ -34,7 +56,6 @@ export default function RefreshTimer({
   }, [lastUpdated]);
 
   // Single ticker — uses functional update so we don't depend on `elapsed`.
-  // Pauses while the tab is hidden to avoid needlessly firing onRefresh.
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -63,46 +84,42 @@ export default function RefreshTimer({
       }
     };
 
-    const onVisibility = () => {
-      if (document.hidden) {
-        stop();
-      } else {
-        start();
-      }
-    };
-
-    if (!document.hidden) start();
-    document.addEventListener('visibilitychange', onVisibility);
+    if (!paused) start();
 
     return () => {
       stop();
-      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [intervalMs]);
+  }, [intervalMs, paused]);
 
   // Separate effect that runs only when shouldTriggerRef flips to true.
   // Adding a tiny dependency on `elapsed` ensures this effect re-runs
   // right after the tick that set the flag.
   useEffect(() => {
-    if (shouldTriggerRef.current) {
+    if (shouldTriggerRef.current && !isRefreshing) {
       shouldTriggerRef.current = false;
       onRefreshRef.current();
     }
-  }, [elapsed]);
+  }, [elapsed, isRefreshing]);
 
-  const progress = (elapsed / intervalMs) * 100;
+  const progress = Math.min(100, (elapsed / intervalMs) * 100);
   const remainingSeconds = Math.max(0, Math.ceil((intervalMs - elapsed) / 1000));
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2" title={paused ? 'Обновление приостановлено' : `Следующее обновление через ${remainingSeconds}с`}>
       <div className="w-20">
         <Progress
           value={progress}
-          className="h-1.5 bg-gray-800 [&>div]:bg-cyan-500 transition-none"
+          className={`h-1.5 transition-none ${
+            paused
+              ? 'bg-gray-700 [&>div]:bg-gray-500'
+              : isRefreshing
+              ? 'bg-gray-800 [&>div]:bg-amber-500'
+              : 'bg-gray-800 [&>div]:bg-cyan-500'
+          }`}
         />
       </div>
-      <span className="text-xs text-gray-400 tabular-nums w-8">
-        {isRefreshing ? '...' : `${remainingSeconds}с`}
+      <span className={`text-xs tabular-nums w-12 ${paused ? 'text-gray-500' : 'text-gray-400'}`}>
+        {paused ? '⏸' : isRefreshing ? '...' : `${remainingSeconds}с`}
       </span>
     </div>
   );
