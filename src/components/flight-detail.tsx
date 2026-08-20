@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Plane, ArrowUp, ArrowDown, Compass, Navigation, MapPin } from 'lucide-react';
+import { Plane, ArrowUp, ArrowDown, Compass, Navigation, MapPin, ExternalLink, Copy } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { AIRPORTS } from '@/lib/airports';
@@ -19,6 +19,7 @@ interface FlightDetailProps {
     velocity: number | null;
     true_track: number | null;
     vertical_rate: number | null;
+    squawk?: string | null;
   };
 }
 
@@ -257,6 +258,12 @@ export default function FlightDetail({ flight }: FlightDetailProps) {
           </div>
         </div>
         <div>
+          <div className="text-xs text-gray-400">Squawk</div>
+          <div className="text-sm font-mono text-white">
+            {flight.squawk ?? '—'}
+          </div>
+        </div>
+        <div>
           <div className="text-xs text-gray-400">Страна</div>
           <div className="text-sm text-white">{flight.origin_country}</div>
         </div>
@@ -340,6 +347,42 @@ export default function FlightDetail({ flight }: FlightDetailProps) {
 
       {/* Nearby Airports */}
       <NearbyAirports lat={flight.latitude} lon={flight.longitude} />
+
+      <Separator className="bg-tracker-border/30" />
+
+      {/* External links */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <a
+            href={`https://www.flightradar24.com/${flight.callsign ?? flight.icao24}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs text-cyan-400 hover:text-cyan-300 border border-cyan-800/50 bg-cyan-950/30 px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5"
+          >
+            <ExternalLink className="h-3 w-3" />
+            Flightradar24
+          </a>
+          <a
+            href={`https://globe.adsbexchange.com/?icao=${flight.icao24}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs text-cyan-400 hover:text-cyan-300 border border-cyan-800/50 bg-cyan-950/30 px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5"
+          >
+            <ExternalLink className="h-3 w-3" />
+            ADS-B Exchange
+          </a>
+        </div>
+        <button
+          onClick={() => {
+            navigator.clipboard?.writeText(flight.icao24).catch(() => {});
+          }}
+          className="text-xs text-gray-400 hover:text-cyan-300 border border-tracker-border/40 px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5"
+          title="Скопировать ICAO24"
+        >
+          <Copy className="h-3 w-3" />
+          ICAO24
+        </button>
+      </div>
     </div>
   );
 }

@@ -13,20 +13,13 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model User {
+model WatchlistItem {
   id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
+  icao24    String   @unique
+  callsign  String?
+  addedAt   DateTime @default(now())
   updatedAt DateTime @updatedAt
-}
 
-model Post {
-  id        String   @id @default(cuid())
-  title     String
-  content   String?
-  published Boolean  @default(false)
-  authorId  String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  @@index([addedAt])
+  @@map("watchlist_items")
 }

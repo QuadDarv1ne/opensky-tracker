@@ -21,6 +21,7 @@ interface FlightMapProps {
     velocity: number | null;
     true_track: number | null;
     vertical_rate: number | null;
+    squawk?: string | null;
   }[];
   regionBounds?: { lamin: number; lamax: number; lomin: number; lomax: number };
   regionId?: string;
@@ -667,6 +668,32 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
                       <span className="font-mono">{Math.round(hoveredFlightData.true_track)}°</span>
                     </div>
                   )}
+                  {hoveredFlightData.squawk && (
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Squawk</span>
+                      <span className="font-mono">{hoveredFlightData.squawk}</span>
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 mt-2 pt-2 border-t border-tracker-border/20">
+                  <a
+                    href={`https://www.flightradar24.com/${hoveredFlightData.callsign ?? hoveredFlightData.icao24}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={e => e.stopPropagation()}
+                    className="text-[10px] text-cyan-400 hover:text-cyan-300 underline"
+                  >
+                    Flightradar24
+                  </a>
+                  <a
+                    href={`https://globe.adsbexchange.com/?icao=${hoveredFlightData.icao24}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={e => e.stopPropagation()}
+                    className="text-[10px] text-cyan-400 hover:text-cyan-300 underline"
+                  >
+                    ADS-B Exchange
+                  </a>
                 </div>
               </motion.div>
             )}
@@ -703,6 +730,20 @@ function MapInner({ flights, regionBounds, onFlightClick, isFullscreen, onToggle
 
 export default function FlightMap({ flights, regionBounds, regionId, onFlightClick, showAirports = true, onToggleAirports }: FlightMapProps) {
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Keyboard shortcuts: F toggles fullscreen, Escape exits it.
+  useEffect(() => {
+    const onToggleFullscreen = () => setIsFullscreen(prev => !prev);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullscreen(false);
+    };
+    window.addEventListener('opensky:toggle-fullscreen', onToggleFullscreen);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('opensky:toggle-fullscreen', onToggleFullscreen);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   return (
     <TooltipProvider delayDuration={100}>

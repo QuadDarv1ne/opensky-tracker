@@ -42,6 +42,7 @@ interface SelectedFlight {
   velocity: number | null;
   true_track: number | null;
   vertical_rate: number | null;
+  squawk?: string | null;
 }
 
 function parseStateVector(state: unknown[]): StateVector {
@@ -63,6 +64,7 @@ function parseStateVector(state: unknown[]): StateVector {
     squawk: state[14] as string | null,
     spi: state[15] as boolean,
     position_source: state[16] as number,
+    category: state[17] as number | undefined,
   };
 }
 
@@ -72,6 +74,25 @@ function parseStateVector(state: unknown[]): StateVector {
 // and on return we trigger an immediate refresh if data is stale (see visibility effect below).
 const REFRESH_INTERVAL_ACTIVE = 15_000;
 const REFRESH_INTERVAL_IDLE = 60_000; // not currently used by the timer (we pause instead), but kept for clarity
+
+function DataAgeBadge({ lastUpdated }: { lastUpdated: Date }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick(t => t + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const ageSeconds = Math.max(0, Math.round((Date.now() - lastUpdated.getTime()) / 1000));
+  const ageText =
+    ageSeconds < 5 ? 'только что'
+    : ageSeconds < 60 ? `${ageSeconds} с назад`
+    : ageSeconds < 3600 ? `${Math.floor(ageSeconds / 60)} мин назад`
+    : `${Math.floor(ageSeconds / 3600)} ч назад`;
+  return (
+    <span className={`font-mono ${ageSeconds > 60 ? 'text-amber-400' : 'text-tracker-muted'}`}>
+      {ageText}
+    </span>
+  );
+}
 const STALE_THRESHOLD_MS = 60_000; // refresh immediately if data is older than this when returning to the tab
 
 interface ApiMeta {
@@ -120,7 +141,10 @@ export default function Home() {
   // `recent` is a sliding window of the last 10 results so the success rate
   // reflects current conditions rather than the whole session.
   const [recentResults, setRecentResults] = useState<Array<{ ok: boolean; ts: number }>>([]);
-  const [consecutiveFailures, setConsecutiveFailures] = useState(0);
+  // Toast-once guards. Kept in refs (not state) so they don't churn the
+  // `fetchData` callback identity and trigger the fetch effect to re-run.
+  const hasShownFallbackToastRef = useRef(false);
+  const hasShownFetchErrorToastRef = useRef(false);
   const refreshTimerRef = useRef<((() => void) | null)>(null);
 
   const selectedRegion = getSelectedRegion();
@@ -188,12 +212,13 @@ export default function Home() {
           { ok: isLive, ts: Date.now() },
         ]);
         if (isLive) {
-          setConsecutiveFailures(0);
+          hasShownFallbackToastRef.current = false;
+          hasShownFetchErrorToastRef.current = false;
         } else {
-          setConsecutiveFailures(prev => prev + 1);
           // Surface a non-blocking toast on the FIRST fallback so the user
           // understands why the data looks off — but don't spam every cycle.
-          if (consecutiveFailures === 0) {
+          if (!hasShownFallbackToastRef.current) {
+            hasShownFallbackToastRef.current = true;
             const reason = meta?.lastError === 'rate_limited'
               ? 'Превышен лимит запросов OpenSky — используются демо-данные'
               : meta?.lastError === 'timeout'
@@ -299,15 +324,15 @@ export default function Home() {
       setDataSource('demo');
       setFetchLatency(null);
       setRecentResults(prev => [...prev.slice(-9), { ok: false, ts: Date.now() }]);
-      setConsecutiveFailures(prev => prev + 1);
-      if (consecutiveFailures === 0) {
+      if (!hasShownFetchErrorToastRef.current) {
+        hasShownFetchErrorToastRef.current = true;
         toast.error('Не удалось загрузить данные о рейсах', { duration: 4000 });
       }
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [selectedRegion, setDataSource, addStatsPoint, addActivity, playSound, consecutiveFailures]);
+  }, [selectedRegion, setDataSource, addStatsPoint, addActivity, playSound]);
 
   refreshTimerRef.current = fetchData;
 
@@ -392,13 +417,19 @@ export default function Home() {
         e.target instanceof HTMLTextAreaElement
       ) return;
 
-      if (e.key === 'r' || e.key === 'R') {
+      if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') {
         e.preventDefault();
         fetchData();
-      } else if (e.key === '/' || e.key === 's' || e.key === 'S') {
+      } else if (e.key === '/' || e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы') {
         e.preventDefault();
         const searchInput = document.querySelector<HTMLInputElement>('input[placeholder*="Поиск"]');
         searchInput?.focus();
+      } else if (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('opensky:toggle-fullscreen'));
+      } else if (e.key === 'e' || e.key === 'E' || e.key === 'у' || e.key === 'У') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('opensky:export-csv'));
       } else if (e.key >= '1' && e.key <= '6') {
         e.preventDefault();
         const regionIndex = parseInt(e.key) - 1;
@@ -423,6 +454,7 @@ export default function Home() {
     velocity: f.velocity,
     true_track: f.true_track,
     vertical_rate: f.vertical_rate,
+    squawk: f.squawk,
   })), [flights]);
 
   // Apply filters
@@ -527,6 +559,8 @@ export default function Home() {
               <div className="hidden sm:flex items-center gap-1.5 text-xs text-tracker-muted">
                 <Clock className="h-3.5 w-3.5" />
                 {lastUpdated.toLocaleTimeString('ru-RU')}
+                <span className="text-gray-600">·</span>
+                <DataAgeBadge lastUpdated={lastUpdated} />
               </div>
             )}
 

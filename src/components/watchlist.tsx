@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Star, X, Plane, Trash2 } from 'lucide-react';
+import { Star, X, Plane, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface WatchlistFlight {
@@ -16,6 +16,13 @@ interface WatchlistFlight {
   on_ground: boolean;
   velocity: number | null;
   addedAt: number;
+}
+
+interface DbWatchlistItem {
+  id: string;
+  icao24: string;
+  callsign: string | null;
+  addedAt: string;
 }
 
 interface WatchlistProps {
@@ -37,6 +44,54 @@ interface WatchlistProps {
 }
 
 export default function Watchlist({ flights, watchlist, onToggleWatchlist, onFlightClick }: WatchlistProps) {
+  const [dbItems, setDbItems] = useState<DbWatchlistItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Load persisted watchlist from DB on mount
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/watchlist')
+      .then(r => r.json())
+      .then(data => {
+        if (!cancelled) {
+          setDbItems(data.items ?? []);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const syncToDb = useCallback(async (icao24: string, callsign: string | null, adding: boolean) => {
+    if (adding) {
+      await fetch('/api/watchlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ icao24, callsign }),
+      });
+    } else {
+      await fetch('/api/watchlist', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ icao24 }),
+      });
+    }
+    // Refresh list
+    try {
+      const res = await fetch('/api/watchlist');
+      const data = await res.json();
+      setDbItems(data.items ?? []);
+    } catch { /* ignore */ }
+  }, []);
+
+  const handleToggle = useCallback(async (icao24: string, flight: { callsign: string | null }) => {
+    const isInList = watchlist.includes(icao24);
+    onToggleWatchlist(icao24);
+    await syncToDb(icao24, flight.callsign, !isInList);
+  }, [watchlist, onToggleWatchlist, syncToDb]);
+
   const watchedFlights = flights.filter(f => watchlist.includes(f.icao24));
 
   return (
@@ -56,7 +111,11 @@ export default function Watchlist({ flights, watchlist, onToggleWatchlist, onFli
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {watchedFlights.length === 0 ? (
+          {loading ? (
+            <div className="flex items-center justify-center py-6">
+              <Loader2 className="h-5 w-5 text-cyan-400 animate-spin" />
+            </div>
+          ) : watchedFlights.length === 0 ? (
             <div className="text-center py-6 text-gray-500 text-sm">
               <Star className="h-8 w-8 mx-auto mb-2 opacity-30" />
               <p>Нажмите ★ в таблице, чтобы добавить рейс</p>
@@ -101,7 +160,7 @@ export default function Watchlist({ flights, watchlist, onToggleWatchlist, onFli
                         className="h-6 w-6 p-0 text-gray-500 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onToggleWatchlist(flight.icao24);
+                          handleToggle(flight.icao24, flight);
                         }}
                       >
                         <X className="h-3.5 w-3.5" />

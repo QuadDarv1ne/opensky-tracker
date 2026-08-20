@@ -209,6 +209,31 @@ export async function GET(request: Request) {
   );
 }
 
+export function getOpenSkyCacheStats() {
+  const now = Date.now();
+  let liveEntries = 0;
+  let demoEntries = 0;
+  let oldestEntryAgeMs = 0;
+  let lastError: string | null = null;
+
+  for (const entry of cache.values()) {
+    if (entry.source === 'live') liveEntries++;
+    else demoEntries++;
+    const age = now - entry.fetchedAt;
+    if (age > oldestEntryAgeMs) oldestEntryAgeMs = age;
+    if (entry.lastError) lastError = entry.lastError;
+  }
+
+  return {
+    cachedRegions: cache.size,
+    inflightRequests: inflight.size,
+    liveEntries,
+    demoEntries,
+    oldestEntryAgeMs,
+    lastError,
+  };
+}
+
 function generateDemoData(lamin: string, lamax: string, lomin: string, lomax: string) {
   const minLat = Number(lamin);
   const maxLat = Number(lamax);

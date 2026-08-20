@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useCallback, memo } from 'react';
+import { useState, useMemo, useCallback, useEffect, memo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -249,6 +249,13 @@ export default function FlightTable({ flights, isLoading, onFlightClick, watchli
     link.click();
     URL.revokeObjectURL(url);
   }, [filteredFlights]);
+
+  // Keyboard shortcut: E triggers CSV export.
+  useEffect(() => {
+    const onExport = () => exportCSV();
+    window.addEventListener('opensky:export-csv', onExport);
+    return () => window.removeEventListener('opensky:export-csv', onExport);
+  }, [exportCSV]);
 
   if (isLoading) {
     return (
