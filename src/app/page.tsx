@@ -20,7 +20,7 @@ import ThemeToggle from '@/components/theme-toggle';
 import Watchlist from '@/components/watchlist';
 import ActivityFeed from '@/components/activity-feed';
 import KeyboardShortcuts from '@/components/keyboard-shortcuts';
-import AdvancedFilters, { DEFAULT_FILTERS, type FilterState } from '@/components/advanced-filters';
+import AdvancedFilters, { DEFAULT_FILTERS, type FilterState, applyFilters } from '@/components/advanced-filters';
 import NetworkStatus from '@/components/network-status';
 import MobileNav from '@/components/mobile-nav';
 import NotificationSettings from '@/components/notification-settings';
@@ -457,23 +457,15 @@ export default function Home() {
     squawk: f.squawk,
   })), [flights]);
 
-  // Apply filters
-  const filteredFlights = useMemo(() => {
-    return mapFlights.filter(f => {
-      const alt = f.baro_altitude ?? 0;
-      const vel = f.velocity !== null ? f.velocity * 3.6 : 0;
-      const vr = f.vertical_rate ?? 0;
-
-      if (alt < activeFilters.minAltitude || alt > activeFilters.maxAltitude) return false;
-      if (vel < activeFilters.minVelocity || vel > activeFilters.maxVelocity) return false;
-      if (activeFilters.country !== 'all' && f.origin_country !== activeFilters.country) return false;
-      if (activeFilters.onlyAirborne && f.on_ground) return false;
-      if (activeFilters.onlyClimbing && vr <= 0.5) return false;
-      if (activeFilters.onlyDescending && vr >= -0.5) return false;
-
-      return true;
-    });
-  }, [mapFlights, activeFilters]);
+  // Apply filters — delegated to shared utility to avoid duplication
+  const filteredFlights = useMemo(
+    () =>
+      applyFilters(
+        mapFlights as Parameters<typeof applyFilters>[0],
+        activeFilters
+      ),
+    [mapFlights, activeFilters]
+  );
 
   // Get unique countries for filter dropdown
   const countries = useMemo(() => {

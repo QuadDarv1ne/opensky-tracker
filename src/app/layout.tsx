@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
+import { registerSW } from "./sw-register";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -19,8 +20,21 @@ export const metadata: Metadata = {
   description: "Дашборд мониторинга воздушного трафика в реальном времени на основе данных OpenSky Network.",
   keywords: ["OpenSky", "air traffic", "flight tracker", "авиатрафик", "мониторинг рейсов", "ADS-B"],
   authors: [{ name: "OpenSky Tracker" }],
+  manifest: "/manifest.json",
+  themeColor: "#06b6d4",
+  viewport: {
+    width: "device-width",
+    initialScale: 1,
+    maximumScale: 1,
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "OpenSky Tracker",
+  },
   icons: {
-    icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
+    icon: "/favicon.svg",
+    apple: "/favicon.svg",
   },
   openGraph: {
     title: "OpenSky Tracker",
